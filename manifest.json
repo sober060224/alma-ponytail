@@ -1,0 +1,25 @@
+{
+  "id": "alma-ponytail",
+  "name": "Ponytail",
+  "version": "0.1.0",
+  "description": "Ports ponytail (lazy senior dev mode) to Alma: /ponytail <lite|full|ultra|off> switches the level and the level's rules are injected into the system prompt each turn.",
+  "author": "sober060224",
+  "main": "main.ts",
+  "engines": { "alma": ">=0.1.0" },
+  "type": "integration",
+  "permissions": ["filesystem:read", "filesystem:write"],
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "status",
+        "title": "Ponytail status",
+        "description": "Show the current ponytail level and the last injection / mode change"
+      }
+    ]
+  },
+  "repository": "https://github.com/sober060224/alma-ponytail",
+  "homepage": "https://github.com/sober060224/alma-ponytail",
+  "license": "MIT",
+  "keywords": ["ponytail", "alma", "plugin", "system-prompt", "lazy-senior-dev"]
+}

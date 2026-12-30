@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Unit tests
+        run: bun test
+      - name: Build entry point (same flags Alma uses)
+        run: bun build main.ts --target node --format esm --external electron --external zod --outfile dist/main.mjs
