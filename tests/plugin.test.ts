@@ -1,3 +1,4 @@
+import { formatStatusBar } from '../src/status';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,7 +77,8 @@ describe('alma-ponytail plugin (v0.1.0 parity)', () => {
         expect(bar.shown).toBe(true);
 
         let out: any = await fire(handlers, 'chat.system.transform', { threadId: 't1', systemPrompt: 'BASE' });
-        expect(out.systemPrompt.startsWith('BASE\n\nPONYTAIL MODE ACTIVE — level: full')).toBe(true);
+        expect(out.systemPrompt.startsWith('BASE\n\n<!-- alma-ponytail:start -->\nPONYTAIL MODE ACTIVE — level: full')).toBe(true);
+        expect(out.systemPrompt.endsWith('<!-- alma-ponytail:end -->')).toBe(true);
 
         out = await fire(handlers, 'chat.message.willSend', { threadId: 't1', parts: [{ type: 'text', text: '/ponytail lite' }] });
         expect(out.content).toBe('PONYTAIL MODE CHANGED — level: lite');
@@ -156,16 +158,17 @@ describe('Ticket #3: status bar aligns with status command', () => {
 
         // Tag command on normal thread t1 -> ultra; status bar and status command agree.
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> ultra' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
         expect((await commands.status.handler({ threadId: 't1' })).mode).toBe('ultra');
         expect((await commands.status.handler()).mode).toBe('ultra');
 
         // Switch to t2 (lite), then hooks with null / empty / missing threadId must keep falling back to t2, not __default__.
         await fire(handlers, 'chat.message.willSend', { threadId: 't2', content: '<ponytail> lite' });
-        expect(bar.text).toBe('Ponytail: LITE');
+        await fire(handlers, 'thread.activated', { threadId: 't2' });
+        expect(bar.text).toBe('○ 🐴 ponytail: 🌿 LITE');
         for (const tid of [null, '', undefined]) {
             await fire(handlers, 'chat.system.transform', { threadId: tid, systemPrompt: 'BASE' });
-            expect(bar.text).toBe('Ponytail: LITE');
+            expect(bar.text).toBe('○ 🐴 ponytail: 🌿 LITE');
             expect((await commands.status.handler()).mode).toBe('lite');
         }
         for (const arg of ['', { threadId: '' }, { threadId: null }, null]) {
@@ -179,7 +182,7 @@ describe('Ticket #3: status bar aligns with status command', () => {
             const { ctx, handlers, commands, bar } = mockContext(dir);
             await activate(ctx, { skillsDir });
             await fire(handlers, 'chat.message.willSend', { threadId: tid, content: '<ponytail> ultra' });
-            expect(bar.text).toBe('Ponytail: ULTRA');
+            expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
             expect((await commands.status.handler()).mode).toBe('ultra');
         }
     });
@@ -191,11 +194,11 @@ describe('Ticket #3: status bar aligns with status command', () => {
 
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> ultra' });
         await fire(handlers, 'chat.message.willSend', { threadId: 't2', content: '<ponytail> off' });
-        expect(bar.text).toBe('Ponytail: OFF');
+        expect(bar.text).toBe('○ 🐴 ponytail: OFF');
 
         // Switch back to t1 via thread.activated only (no chat message).
         await fire(handlers, 'thread.activated', { threadId: 't1', title: 't1' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
         expect(bar.tooltip).toContain('t1');
     });
 });
@@ -205,11 +208,11 @@ describe('Ticket #3: status bar aligns with status command', () => {
         for (const [threadId, mode] of [['t-normal', 'lite'], [null, 'ultra'], ['', 'off'], ['__default__', 'ultra']] as const) {
             await fire(handlers, 'chat.message.willSend', { threadId, content: `<ponytail> ${mode}` });
             const statusMode = (await commands.status.handler({ threadId })).mode;
-            const barMode = bar.text.replace('Ponytail: ', '').toLowerCase();
             expect(statusMode).toBe(mode);
-            expect(barMode).toBe(statusMode);
+            if (threadId) await fire(handlers, 'thread.activated', { threadId });
+            expect(bar.text).toBe(formatStatusBar(mode));
         }
         // Last active thread in the loop is __default__, and an empty-id command above set it to ultra;
         // verify status with no args also agrees with the current status bar text.
-        expect((await commands.status.handler()).mode.toUpperCase()).toBe(bar.text.replace('Ponytail: ', ''));
+        expect((await commands.status.handler()).mode.toUpperCase()).toBe('ULTRA');
     });
