@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { isRuntimeMode, type RuntimeMode } from './command-parser';
+import { DEFAULT_MODE, readDefaultMode } from './config';
 
-export const DEFAULT_MODE: RuntimeMode = 'full';
+export { DEFAULT_MODE };
 
 export interface ModeFlagIo {
     readModeFlag(file: string): string | null;
@@ -9,26 +10,47 @@ export interface ModeFlagIo {
 }
 
 export interface ModeStore {
-    read(): RuntimeMode | null;
-    write(mode: RuntimeMode): void;
-    effective(): RuntimeMode;
+    read(threadId?: string | null): RuntimeMode | null;
+    write(mode: RuntimeMode, threadId?: string | null): void;
+    effective(threadId?: string | null): RuntimeMode;
+    getDefaultMode(): RuntimeMode;
+}
+
+const FALLBACK_THREAD_KEY = '__default__';
+
+function safeThreadKey(threadId?: string | null): string {
+    if (!threadId || typeof threadId !== 'string') return FALLBACK_THREAD_KEY;
+    return threadId.replace(/[^a-zA-Z0-9_.-]/g, '_');
 }
 
 export function createModeStore(stateDir: string, io: ModeFlagIo): ModeStore {
-    const file = path.join(stateDir, 'mode');
+    // v1 layout used a single mode file; v0.1.0 keeps per-thread flags under threads/<key>
+    // and reads a legacy global `mode` file as a fallback so old installs keep their level.
+    const legacyFile = path.join(stateDir, 'mode');
+    const threadsDir = path.join(stateDir, 'threads');
 
-    const read = (): RuntimeMode | null => {
-        const mode = io.readModeFlag(file);
-        return isRuntimeMode(mode) ? mode : null;
+    const threadFile = (threadId?: string | null) => path.join(threadsDir, safeThreadKey(threadId) + '.mode');
+
+    const read = (threadId?: string | null): RuntimeMode | null => {
+        const specific = io.readModeFlag(threadFile(threadId));
+        if (isRuntimeMode(specific)) return specific;
+        const legacy = io.readModeFlag(legacyFile);
+        return isRuntimeMode(legacy) ? legacy : null;
     };
+
+    const getDefaultMode = () => readDefaultMode(stateDir).mode;
 
     return {
         read,
-        write(mode) {
+        write(mode, threadId) {
             if (!isRuntimeMode(mode)) throw new Error('Invalid ponytail mode: ' + String(mode));
-            // "off" is written as a value, not deleted: an absent flag would fall back to DEFAULT_MODE.
-            io.writeModeFlag(file, mode);
+            // Write "off" literally (deleting would fall back to default). Also clear a stale
+            // legacy single-flag file on write? No: keep legacy untouched, specific file wins.
+            io.writeModeFlag(threadFile(threadId), mode);
         },
-        effective: () => read() ?? DEFAULT_MODE,
+        effective(threadId) {
+            return read(threadId) ?? getDefaultMode();
+        },
+        getDefaultMode,
     };
 }

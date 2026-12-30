@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { DefaultModeResolution } from './config';
 
 export function readJsonSafe(file: string): unknown | null {
     try {
@@ -8,6 +9,24 @@ export function readJsonSafe(file: string): unknown | null {
     }
 }
 
-export function buildStatus(mode: string, lastInject: unknown | null, lastModeChange: unknown | null) {
-    return { mode, lastInject, lastModeChange };
+export function formatModeStatusReport(currentMode: string, defaultInfo: DefaultModeResolution): string {
+    return `Ponytail status — current thread level: ${currentMode} | default level: ${defaultInfo.mode} (source: ${defaultInfo.source})`;
+}
+
+export function buildStatus(
+    mode: string,
+    defaultInfo: DefaultModeResolution,
+    lastInject: unknown | null,
+    lastModeChange: unknown | null,
+    skillSync: unknown | null,
+) {
+    return {
+        mode,
+        defaultMode: defaultInfo.mode,
+        defaultSource: defaultInfo.source,
+        configPath: defaultInfo.configPath,
+        skills: skillSync,
+        lastInject,
+        lastModeChange,
+    };
 }

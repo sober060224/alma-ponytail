@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createModeStore, DEFAULT_MODE } from '../src/mode-store';
+import { readDefaultMode, writeDefaultModeFile } from '../src/config';
 
 const ptConfig = require('../vendor/ponytail/hooks/ponytail-config.js');
 
@@ -13,39 +14,83 @@ function tempDir(): string {
     return dir;
 }
 afterEach(() => {
+    delete process.env.PONYTAIL_DEFAULT_MODE;
     while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-describe('createModeStore', () => {
+describe('createModeStore per-thread isolation', () => {
     test('defaults to full when no flag file exists', () => {
         const store = createModeStore(tempDir(), ptConfig);
         expect(DEFAULT_MODE).toBe('full');
-        expect(store.read()).toBeNull();
-        expect(store.effective()).toBe('full');
+        expect(store.read('t1')).toBeNull();
+        expect(store.effective('t1')).toBe('full');
     });
 
-    test.each(['lite', 'full', 'ultra', 'off'] as const)('write(%s) round-trips', (mode) => {
+    test('threads are isolated from one another and share the configured default', () => {
         const dir = tempDir();
+        writeDefaultModeFile(dir, 'ultra');
         const store = createModeStore(dir, ptConfig);
-        store.write(mode);
-        expect(store.read()).toBe(mode);
-        expect(store.effective()).toBe(mode);
-        expect(fs.readFileSync(path.join(dir, 'mode'), 'utf8')).toBe(mode);
+        store.write('lite', 't1');
+        store.write('off', 't2');
+        expect(store.effective('t1')).toBe('lite');
+        expect(store.effective('t2')).toBe('off');
+        expect(store.effective('t3-unset')).toBe('ultra');
+        expect(store.effective()).toBe('ultra');
     });
 
-    test('off is written as a flag, not deleted, and stays off', () => {
+    test('off is written to threads/<id>.mode as a flag, not deleted, and beats legacy mode file', () => {
         const dir = tempDir();
         const store = createModeStore(dir, ptConfig);
-        store.write('ultra');
-        store.write('off');
-        expect(fs.existsSync(path.join(dir, 'mode'))).toBe(true);
-        expect(store.effective()).toBe('off');
+        store.write('ultra', 't1');
+        expect(fs.readFileSync(path.join(dir, 'threads', 't1.mode'), 'utf8')).toBe('ultra');
+        store.write('off', 't1');
+        expect(fs.existsSync(path.join(dir, 'threads', 't1.mode'))).toBe(true);
+        expect(store.effective('t1')).toBe('off');
+        // Legacy v1 global flag still respected only for threads without their own flag.
+        fs.writeFileSync(path.join(dir, 'mode'), 'lite');
+        expect(store.effective('legacy-thread')).toBe('lite');
+        expect(store.effective('t1')).toBe('off');
     });
 
     test('rejects invalid modes', () => {
         const store = createModeStore(tempDir(), ptConfig);
-        expect(() => store.write('review' as any)).toThrow();
-        expect(() => store.write('bogus' as any)).toThrow();
-        expect(store.effective()).toBe('full');
+        expect(() => store.write('review' as any, 't1')).toThrow();
+        expect(() => store.write('bogus' as any, 't1')).toThrow();
+        expect(store.effective('t1')).toBe('full');
+    });
+});
+
+describe('readDefaultMode config isolation and precedence', () => {
+    test('env PONYTAIL_DEFAULT_MODE wins over plugin config.json, which wins over full', () => {
+        const dir = tempDir();
+        expect(readDefaultMode(dir)).toMatchObject({ mode: 'full', source: 'fallback' });
+        writeDefaultModeFile(dir, 'lite');
+        expect(readDefaultMode(dir)).toMatchObject({ mode: 'lite', source: 'config' });
+        process.env.PONYTAIL_DEFAULT_MODE = 'ultra';
+        expect(readDefaultMode(dir)).toMatchObject({ mode: 'ultra', source: 'env' });
+    });
+
+    test('never reads Codex %APPDATA%\\ponytail\\config.json', () => {
+        const fakeAppData = tempDir();
+        const codexDir = path.join(fakeAppData, 'ponytail');
+        fs.mkdirSync(codexDir, { recursive: true });
+        fs.writeFileSync(path.join(codexDir, 'config.json'), JSON.stringify({ defaultMode: 'ultra' }));
+        const prevAppData = process.env.APPDATA;
+        process.env.APPDATA = fakeAppData;
+        try {
+            const storeDir = tempDir();
+            expect(readDefaultMode(storeDir).mode).toBe('full');
+            expect(ptConfig.getConfigPath()).toBe(path.join(fakeAppData, 'ponytail', 'config.json'));
+            expect(ptConfig.getDefaultMode()).toBe('ultra'); // upstream reads Codex dir, ours must not
+            expect(createModeStore(storeDir, ptConfig).effective('x')).toBe('full');
+        } finally {
+            if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
+        }
+    });
+
+    test('off is a valid default in plugin config.json', () => {
+        const dir = tempDir();
+        writeDefaultModeFile(dir, 'off');
+        expect(readDefaultMode(dir).mode).toBe('off');
     });
 });
