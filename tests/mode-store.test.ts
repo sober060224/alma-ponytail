@@ -46,9 +46,10 @@ describe('createModeStore per-thread isolation', () => {
         store.write('off', 't1');
         expect(fs.existsSync(path.join(dir, 'threads', 't1.mode'))).toBe(true);
         expect(store.effective('t1')).toBe('off');
-        // Legacy v1 global flag still respected only for threads without their own flag.
+        // Legacy v1 global `mode` is no longer respected at runtime when config has a default.
+        writeDefaultModeFile(dir, 'full');
         fs.writeFileSync(path.join(dir, 'mode'), 'lite');
-        expect(store.effective('legacy-thread')).toBe('lite');
+        expect(store.effective('legacy-thread')).toBe('full');
         expect(store.effective('t1')).toBe('off');
     });
 

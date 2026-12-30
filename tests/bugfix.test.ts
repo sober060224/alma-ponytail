@@ -73,26 +73,30 @@ describe('Bug B: status bar reflects thread effective level', () => {
     test('text changes immediately on switch/deactivate and follows threadId', async () => {
         const { ctx, handlers, commands, bar } = mockContext(tempDir());
         await activate(ctx, { skillsDir });
-        expect(bar.text).toBe('Ponytail: FULL');
+        expect(bar.text).toBe('○ 🐴 ponytail: ⚡ FULL');
 
         const r1 = await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: HEADER + '<ponytail> ultra' });
         expect(r1.content).toContain('ultra');
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        await fire(handlers, 'thread.activated', { threadId: 't1' });
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
 
-        // Same thread t2 is unaffected -> bar follows t2's level
+        // Background t2 activity does not move bar away from active t1
         await fire(handlers, 'chat.message.willSend', { threadId: 't2', content: 'hello' });
-        expect(bar.text).toBe('Ponytail: FULL');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
+        await fire(handlers, 'thread.activated', { threadId: 't2' });
+        expect(bar.text).toBe('○ 🐴 ponytail: ⚡ FULL');
+        await fire(handlers, 'thread.activated', { threadId: 't1' });
 
         // system.transform also refreshes bar for active thread
         await fire(handlers, 'chat.system.transform', { threadId: 't1', systemPrompt: 'BASE' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
         expect(bar.tooltip).toContain('t1');
 
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: 'stop ponytail' });
-        expect(bar.text).toBe('Ponytail: OFF');
+        expect(bar.text).toBe('○ 🐴 ponytail: OFF');
 
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> default lite' });
-        expect(bar.text).toBe('Ponytail: OFF');
+        expect(bar.text).toBe('○ 🐴 ponytail: OFF');
 
         const s1 = await commands.status.handler({ threadId: 't1' });
         const s2 = await commands.status.handler({ threadId: 't2' });

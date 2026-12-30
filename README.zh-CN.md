@@ -82,7 +82,8 @@ curl -sS -X POST http://127.0.0.1:23001/api/plugins \
 | --- | --- |
 | `/ponytail lite` / `full` / `ultra` / `off` | 设置当前 thread 档位 |
 | `/ponytail status` | 报告当前档位与默认档 |
-| `/ponytail default <off\|lite\|full\|ultra>` | 设置默认档 |
+| `/ponytail default <off\|lite\|full\|ultra>` | 只改全局默认档，不改本对话覆盖 |
+| `/ponytail reset` | 删除本对话覆盖，重新跟随全局默认（幂等） |
 | `/ponytail`（无参） | 当前非 off 时只报告状态；当前为 off 时切回默认档（默认档是 off 则切 full） |
 | `stop ponytail` / `normal mode` | 关闭当前 thread 的 ponytail |
 
@@ -118,15 +119,25 @@ Skill 别名（模型调用同名 skill，附加参数原样传入）：
 2. 本插件自己的 `config.json` —— 由 `/ponytail default <mode>` 或 Alma 扩展设置里的 **Ponytail → defaultMode** 写入
 3. `full`
 
-Alma 设置项、`config.json`、旧版全局 `mode` 文件与状态栏保持同步：改 `/ponytail default <mode>` 或改设置项都会一起更新。
-
-某 thread 的有效档：显式 thread 档位 > 已配置/环境变量默认档 > 旧版全局 `mode` 文件 > `full`。
+`config.json` 的 `defaultMode` 是唯一事实源：启动时单向同步到 Alma 设置项（绝不反向覆盖 config），只有用户在设置界面手动修改才回写 config。`/ponytail default <mode>` 原子写入 `config.json` 并尽力同步 Alma 设置项，不写旧版 `mode` 文件。旧版全局 `mode` 不再参与运行期判定，仅在 `config.json` 无 `defaultMode` 时迁移一次。某 thread 的有效档优先级：本对话覆盖（`threads/<tid>.mode`）> 环境变量 `PONYTAIL_DEFAULT_MODE` > `config.json` `defaultMode` > `full`。
 
 状态目录：插件存储目录（`context.storagePath`，通常是 `%APPDATA%\alma\plugin-storage\alma-ponytail`）：
 
-- `config.json` — `{ "defaultMode": "<mode>" }`
+- `config.json` — `{ "defaultMode": "<mode>" }`，以及可选的 `"hideStatus"` / `"quietStartup"` 布尔键
 - `threads/<threadId>.mode` — 每个 thread 的档位
-- `mode` — 旧版单文件，与默认档保持同步（仅在未配置默认档时作为回退读取）
+- `mode` — 旧版单文件，`/ponytail default` 从不写入，只在一次性迁移时读取一次
+
+环境变量与 `config.json` 开关（环境变量一旦设置即优先于同名 `config.json` 键）：
+
+| 环境变量 / `config.json` 键 | 默认 | 作用 |
+| --- | --- | --- |
+| `PONYTAIL_HIDE_STATUS` / `"hideStatus"` | `false` | 清空状态栏文本（tooltip 仍显示档位并标注 `hidden by setting`），规则照常注入 |
+| `PONYTAIL_QUIET_STARTUP` / `"quietStartup"` | `false` | 静默后台提示（非命令触发、非错误级），如技能被跳过的警告；命令回复不受影响 |
+| `PONYTAIL_MAP` | `1` | 设为 `0` 关闭注入规则附带的代码库地图 |
+| `PONYTAIL_MAP_CHARS` | `2000` | 代码库地图字符预算；非法或非正值回落为 `2000` |
+| `PONYTAIL_SUBAGENT_MATCHER` | （无） | 大小写不敏感正则，仅当 `Task` 的 `subagent_type` 或 `agent_id` 匹配时才追加规则（正则非法或超过 200 字符则不筛选） |
+
+布尔型环境变量把 `0`、`false`、`no` 和空串视为假，其余视为真。`/ponytail band ...` 在 Alma 上不支持：会被拒绝并提示，不改任何档位或设置。`/ponytail review` 同样被拒绝，并指向 `/ponytail-review` skill 别名。
 
 本插件**不读** Codex/Pi 的 `%APPDATA%\ponytail`，在 Alma 里切档不会影响其他工具。
 

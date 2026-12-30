@@ -1,3 +1,4 @@
+import { formatStatusBar } from '../src/status';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,7 +77,8 @@ describe('alma-ponytail plugin (v0.1.0 parity)', () => {
         expect(bar.shown).toBe(true);
 
         let out: any = await fire(handlers, 'chat.system.transform', { threadId: 't1', systemPrompt: 'BASE' });
-        expect(out.systemPrompt.startsWith('BASE\n\nPONYTAIL MODE ACTIVE — level: full')).toBe(true);
+        expect(out.systemPrompt.startsWith('BASE\n\n<!-- alma-ponytail:start -->\nPONYTAIL MODE ACTIVE — level: full')).toBe(true);
+        expect(out.systemPrompt.endsWith('<!-- alma-ponytail:end -->')).toBe(true);
 
         out = await fire(handlers, 'chat.message.willSend', { threadId: 't1', parts: [{ type: 'text', text: '/ponytail lite' }] });
         expect(out.content).toBe('PONYTAIL MODE CHANGED — level: lite');
@@ -156,16 +158,17 @@ describe('Ticket #3: status bar aligns with status command', () => {
 
         // Tag command on normal thread t1 -> ultra; status bar and status command agree.
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> ultra' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
         expect((await commands.status.handler({ threadId: 't1' })).mode).toBe('ultra');
         expect((await commands.status.handler()).mode).toBe('ultra');
 
         // Switch to t2 (lite), then hooks with null / empty / missing threadId must keep falling back to t2, not __default__.
         await fire(handlers, 'chat.message.willSend', { threadId: 't2', content: '<ponytail> lite' });
-        expect(bar.text).toBe('Ponytail: LITE');
+        await fire(handlers, 'thread.activated', { threadId: 't2' });
+        expect(bar.text).toBe('○ 🐴 ponytail: 🌿 LITE');
         for (const tid of [null, '', undefined]) {
             await fire(handlers, 'chat.system.transform', { threadId: tid, systemPrompt: 'BASE' });
-            expect(bar.text).toBe('Ponytail: LITE');
+            expect(bar.text).toBe('○ 🐴 ponytail: 🌿 LITE');
             expect((await commands.status.handler()).mode).toBe('lite');
         }
         for (const arg of ['', { threadId: '' }, { threadId: null }, null]) {
@@ -179,8 +182,10 @@ describe('Ticket #3: status bar aligns with status command', () => {
             const { ctx, handlers, commands, bar } = mockContext(dir);
             await activate(ctx, { skillsDir });
             await fire(handlers, 'chat.message.willSend', { threadId: tid, content: '<ponytail> ultra' });
-            expect(bar.text).toBe('Ponytail: ULTRA');
-            expect((await commands.status.handler()).mode).toBe('ultra');
+            expect(fs.existsSync(path.join(dir, 'threads', '__default__.mode'))).toBe(false);
+            // Null/empty thread id never writes __default__.mode (pt-6), so level stays default full.
+            expect(bar.text).toBe(formatStatusBar('full'));
+            expect((await commands.status.handler()).mode).toBe('full');
         }
     });
 
@@ -191,11 +196,11 @@ describe('Ticket #3: status bar aligns with status command', () => {
 
         await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> ultra' });
         await fire(handlers, 'chat.message.willSend', { threadId: 't2', content: '<ponytail> off' });
-        expect(bar.text).toBe('Ponytail: OFF');
+        expect(bar.text).toBe('○ 🐴 ponytail: OFF');
 
         // Switch back to t1 via thread.activated only (no chat message).
         await fire(handlers, 'thread.activated', { threadId: 't1', title: 't1' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
         expect(bar.tooltip).toContain('t1');
     });
 });
@@ -205,11 +210,56 @@ describe('Ticket #3: status bar aligns with status command', () => {
         for (const [threadId, mode] of [['t-normal', 'lite'], [null, 'ultra'], ['', 'off'], ['__default__', 'ultra']] as const) {
             await fire(handlers, 'chat.message.willSend', { threadId, content: `<ponytail> ${mode}` });
             const statusMode = (await commands.status.handler({ threadId })).mode;
-            const barMode = bar.text.replace('Ponytail: ', '').toLowerCase();
             expect(statusMode).toBe(mode);
-            expect(barMode).toBe(statusMode);
+            if (threadId) await fire(handlers, 'thread.activated', { threadId });
+            expect(bar.text).toBe(formatStatusBar(mode));
         }
         // Last active thread in the loop is __default__, and an empty-id command above set it to ultra;
         // verify status with no args also agrees with the current status bar text.
-        expect((await commands.status.handler()).mode.toUpperCase()).toBe(bar.text.replace('Ponytail: ', ''));
+        expect((await commands.status.handler()).mode.toUpperCase()).toBe('ULTRA');
     });
+
+describe('Ticket #9: Task subagent matcher filter', () => {
+    async function runTask(matcher: string | undefined, args: any, mode = 'full') {
+        const dir = tempDir();
+        const { ctx, handlers } = mockContext(dir, false);
+        if (matcher === undefined) delete process.env.PONYTAIL_SUBAGENT_MATCHER;
+        else process.env.PONYTAIL_SUBAGENT_MATCHER = matcher;
+        try {
+            await activate(ctx, { skillsDir });
+            await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '/ponytail ' + mode });
+            return await fire(handlers, 'tool.willExecute', { tool: 'Task', args, context: { threadId: 't1' } });
+        } finally {
+            delete process.env.PONYTAIL_SUBAGENT_MATCHER;
+        }
+    }
+
+    test('explore|code only matches named subagent types (subagent_type or agent_id)', async () => {
+        expect((await runTask('explore|code', { prompt: 'x', subagent_type: 'explore' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore|code', { prompt: 'x', agent_id: 'code-reviewer' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore|code', { prompt: 'x', subagent_type: 'general' })).args).toBeUndefined();
+        expect((await runTask('explore|code', { prompt: 'x' })).args).toBeUndefined();
+    });
+
+    test('case-insensitive hit', async () => {
+        expect((await runTask('EXPLORER', { prompt: 'x', subagent_type: 'Explorer' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+    });
+
+    test('invalid regex or over-long pattern falls back to inject always', async () => {
+        expect((await runTask('[', { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('z'.repeat(201), { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+    });
+
+    test('unset matcher injects into all Task calls and off level never injects', async () => {
+        expect((await runTask(undefined, { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore', { prompt: 'x', subagent_type: 'explore' }, 'off')).args).toBeUndefined();
+    });
+
+    test('over-long candidate is truncated to 256 chars and does not hang', async () => {
+        const start = Date.now();
+        // Match only beyond index 256 -> must NOT match after truncation.
+        const out = await runTask('z$', { prompt: 'x', subagent_type: 'a'.repeat(300) + 'z' });
+        expect(out.args).toBeUndefined();
+        expect(Date.now() - start).toBeLessThan(2000);
+    });
+});
