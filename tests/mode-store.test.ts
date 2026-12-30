@@ -72,19 +72,23 @@ describe('readDefaultMode config isolation and precedence', () => {
 
     test('never reads Codex %APPDATA%\\ponytail\\config.json', () => {
         const fakeAppData = tempDir();
-        const codexDir = path.join(fakeAppData, 'ponytail');
-        fs.mkdirSync(codexDir, { recursive: true });
-        fs.writeFileSync(path.join(codexDir, 'config.json'), JSON.stringify({ defaultMode: 'ultra' }));
+        // Both env vars must be faked: upstream uses XDG_CONFIG_HOME on Linux, APPDATA on Windows.
         const prevAppData = process.env.APPDATA;
+        const prevXdg = process.env.XDG_CONFIG_HOME;
         process.env.APPDATA = fakeAppData;
+        process.env.XDG_CONFIG_HOME = fakeAppData;
         try {
+            const codexDir = path.join(fakeAppData, 'ponytail');
+            fs.mkdirSync(codexDir, { recursive: true });
+            fs.writeFileSync(path.join(codexDir, 'config.json'), JSON.stringify({ defaultMode: 'ultra' }));
             const storeDir = tempDir();
             expect(readDefaultMode(storeDir).mode).toBe('full');
-            expect(ptConfig.getConfigPath()).toBe(path.join(fakeAppData, 'ponytail', 'config.json'));
+            expect(ptConfig.getConfigPath()).toBe(path.join(codexDir, 'config.json'));
             expect(ptConfig.getDefaultMode()).toBe('ultra'); // upstream reads Codex dir, ours must not
             expect(createModeStore(storeDir, ptConfig).effective('x')).toBe('full');
         } finally {
             if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
+            if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = prevXdg;
         }
     });
 
