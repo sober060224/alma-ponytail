@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, buildTaskPromptWithRules } from './src/command-parser';
+import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, buildTaskPromptWithRules, matchesSubagentMatcher } from './src/command-parser';
 import { createModeStore } from './src/mode-store';
 import { buildSystemPromptAppend } from './src/prompt-injector';
 import { buildStatus, formatModeStatusReport, readJsonSafe } from './src/status';
@@ -236,6 +236,7 @@ export async function activate(context: any, options?: { skillsDir?: string; map
             const mode = store.effective(typeof threadId === 'string' ? threadId : null);
             const rules = buildSystemPromptAppend(ptInstructions, mode);
             if (!rules) return;
+            if (!matchesSubagentMatcher(process.env.PONYTAIL_SUBAGENT_MATCHER, [input?.args?.subagent_type, input?.args?.agent_id])) return;
             const currentPrompt = String(input?.args?.prompt ?? '');
             const nextPrompt = buildTaskPromptWithRules(currentPrompt, rules);
             if (nextPrompt !== currentPrompt) {

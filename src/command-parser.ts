@@ -108,3 +108,15 @@ export function buildTaskPromptWithRules(prompt: string, rules: string | null): 
     if (base.includes('PONYTAIL MODE ACTIVE')) return base;
     return base + '\n\n' + rules;
 }
+
+// Matcher pattern above 200 chars or invalid regex falls back to no filter; candidate capped at 256 chars to bound regex backtracking.
+export function matchesSubagentMatcher(pattern: string | undefined, candidates: Array<unknown>): boolean {
+    if (!pattern) return true;
+    if (pattern.length > 200) return true;
+    try {
+        const re = new RegExp(pattern, 'i');
+        return candidates.some((c) => re.test(String(c ?? '').slice(0, 256)));
+    } catch {
+        return true;
+    }
+}
