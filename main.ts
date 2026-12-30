@@ -57,12 +57,17 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
     // 2. Status bar indicator: shows the last active thread's effective level.
     let statusBar: any = null;
     let lastThreadId: string | null = null;
+    // Missing, null, and empty-string thread ids all mean "no thread": fall back to last active thread.
+    const normTid = (tid?: unknown): string | null => (typeof tid === 'string' && tid ? tid : null);
+    const resolveEffective = (threadId?: unknown): { tid: string | null; level: ReturnType<typeof store.effective> } => {
+        const tid = normTid(threadId) || lastThreadId;
+        return { tid, level: store.effective(tid) };
+    };
     const updateStatusBar = (threadId?: string | null) => {
-        if (threadId !== undefined && threadId !== null) lastThreadId = threadId;
-        const tid = threadId === undefined ? lastThreadId : threadId;
+        const { tid, level } = resolveEffective(threadId);
+        if (tid) lastThreadId = tid;
         if (!statusBar) return;
         try {
-            const level = tid ? store.effective(tid) : store.getDefaultMode();
             statusBar.text = 'Ponytail: ' + level.toUpperCase();
             statusBar.tooltip = tid
                 ? 'Ponytail current thread level: ' + level + ' (thread ' + tid + ') | default: ' + store.getDefaultMode()
@@ -87,9 +92,9 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
     disposables.push(context.events.on('chat.message.willSend', async (input: any, output: any) => {
         try {
             const prompt = extractPromptText(input);
-            const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
-            lastThreadId = threadId || lastThreadId;
-            const currentMode = store.effective(threadId);
+            const threadId = normTid(input?.threadId) || lastThreadId;
+            if (threadId) lastThreadId = threadId;
+            const currentMode = resolveEffective(threadId).level;
             const command = parsePonytailCommand(prompt, currentMode, store.getDefaultMode());
             if (!command) {
                 updateStatusBar(threadId);
@@ -145,9 +150,9 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
 
     // 4. Per-turn system prompt injection (fail-open).
     disposables.push(context.events.on('chat.system.transform', async (input: any, output: any) => {
-        const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
-        lastThreadId = threadId || lastThreadId;
-        const mode = store.effective(threadId);
+        const threadId = normTid(input?.threadId) || lastThreadId;
+        if (threadId) lastThreadId = threadId;
+        const mode = resolveEffective(threadId).level;
         updateStatusBar(threadId);
         try {
             const rules = buildSystemPromptAppend(ptInstructions, mode);
@@ -189,13 +194,18 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
         }
     }));
 
+    // 6. Refresh status bar when switching threads (Alma emits thread.activated with { threadId, ... }).
+    disposables.push(context.events.on('thread.activated', (input: any) => {
+        try { updateStatusBar(normTid(input?.threadId)); } catch { /* best effort */ }
+    }));
+
     disposables.push(context.commands.register('status', {
         title: 'Ponytail status',
         handler: async (args?: any) => {
             const def = readDefaultMode(stateDir);
-            const tid = typeof args === 'string' ? args : (args && typeof args.threadId === 'string' ? args.threadId : lastThreadId);
+            const tid = typeof args === 'string' ? args : args?.threadId;
             return buildStatus(
-                store.effective(tid),
+                resolveEffective(tid).level,
                 def,
                 readJsonSafe(lastInjectFile),
                 readJsonSafe(lastModeFile),
