@@ -19,7 +19,8 @@ jobs:
         with:
           bun-version: "1.4.4"
       - name: Check version consistency (manifest.json / package.json / tag)
-        run: bun -e 'const fs=require("node:fs");const m=JSON.parse(fs.readFileSync("manifest.json","utf8")).version;const p=JSON.parse(fs.readFileSync("package.json","utf8")).version;const ref=process.env.GITHUB_REF||"";if(m!==p)throw new Error(`version mismatch: manifest.json=${m} package.json=${p}`);if(ref.startsWith("refs/tags/v")&&m!==ref.slice("refs/tags/v".length))throw new Error(`tag version mismatch: tag=${ref} manifest.json=${m}`);console.log("version check OK:",m);'
+        run: |
+          bun -e 'const fs=require("node:fs");const m=JSON.parse(fs.readFileSync("manifest.json","utf8")).version;const p=JSON.parse(fs.readFileSync("package.json","utf8")).version;const ref=process.env.GITHUB_REF||"";if(m!==p)throw new Error(`version mismatch: manifest.json=${m} package.json=${p}`);if(ref.startsWith("refs/tags/v")&&m!==ref.slice("refs/tags/v".length))throw new Error(`tag version mismatch: tag=${ref} manifest.json=${m}`);console.log("version check OK:",m);'
       - name: Unit tests
         run: bun run test
       - name: Build entry point (same flags Alma uses)
