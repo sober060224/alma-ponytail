@@ -82,7 +82,8 @@ curl -sS -X POST http://127.0.0.1:23001/api/plugins \
 | --- | --- |
 | `/ponytail lite` / `full` / `ultra` / `off` | 设置当前 thread 档位 |
 | `/ponytail status` | 报告当前档位与默认档 |
-| `/ponytail default <off\|lite\|full\|ultra>` | 设置默认档 |
+| `/ponytail default <off\|lite\|full\|ultra>` | 只改全局默认档，不改本对话覆盖 |
+| `/ponytail reset` | 删除本对话覆盖，重新跟随全局默认（幂等） |
 | `/ponytail`（无参） | 当前非 off 时只报告状态；当前为 off 时切回默认档（默认档是 off 则切 full） |
 | `stop ponytail` / `normal mode` | 关闭当前 thread 的 ponytail |
 
@@ -118,9 +119,7 @@ Skill 别名（模型调用同名 skill，附加参数原样传入）：
 2. 本插件自己的 `config.json` —— 由 `/ponytail default <mode>` 或 Alma 扩展设置里的 **Ponytail → defaultMode** 写入
 3. `full`
 
-Alma 设置项、`config.json`、旧版全局 `mode` 文件与状态栏保持同步：改 `/ponytail default <mode>` 或改设置项都会一起更新。
-
-某 thread 的有效档：显式 thread 档位 > 已配置/环境变量默认档 > 旧版全局 `mode` 文件 > `full`。
+`config.json` 的 `defaultMode` 是唯一事实源：启动时单向同步到 Alma 设置项（绝不反向覆盖 config），只有用户在设置界面手动修改才回写 config。`/ponytail default <mode>` 原子写入 `config.json` 并尽力同步 Alma 设置项，不写旧版 `mode` 文件。旧版全局 `mode` 不再参与运行期判定，仅在 `config.json` 无 `defaultMode` 时迁移一次。某 thread 的有效档优先级：本对话覆盖（`threads/<tid>.mode`）> 环境变量 `PONYTAIL_DEFAULT_MODE` > `config.json` `defaultMode` > `full`。
 
 状态目录：插件存储目录（`context.storagePath`，通常是 `%APPDATA%\alma\plugin-storage\alma-ponytail`）：
 

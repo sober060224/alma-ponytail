@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { syncSkills, MANAGED_MARKER, SKILL_NAMES } from '../src/skills-sync';
+import { syncSkills, MANAGED_MARKER, MANAGED_MARKER_CONTENT, SKILL_NAMES } from '../src/skills-sync';
+import { createHash } from 'node:crypto';
 
 const repoRoot = path.resolve(import.meta.dir, '..');
 const vendorSkills = path.join(repoRoot, 'vendor', 'ponytail', 'skills');
@@ -46,5 +47,24 @@ describe('syncSkills managed-only semantics', () => {
         expect(logs.some((l) => l.includes('ponytail') && l.includes('skipped'))).toBe(true);
         // Other 6 skills still install.
         expect(res.installed.length).toBe(6);
+    });
+});
+describe('Ticket #9: ownership marker content and hash gate', () => {
+    test('marker content is exactly managed by alma-ponytail\\n and hash mismatch leaves unmarked', () => {
+        expect(MANAGED_MARKER_CONTENT).toBe('managed by alma-ponytail\n');
+        const target = tempDir();
+        const dir = path.join(target, 'ponytail');
+        fs.mkdirSync(dir, { recursive: true });
+        const content = 'different skill';
+        fs.writeFileSync(path.join(dir, 'SKILL.md'), content);
+        const sha = createHash('sha256').update(content).digest('hex');
+        const vendorSha = createHash('sha256').update(fs.readFileSync(path.join(vendorSkills, 'ponytail', 'SKILL.md'))).digest('hex');
+        if (sha !== vendorSha) {
+            expect(fs.existsSync(path.join(dir, MANAGED_MARKER))).toBe(false);
+            const res = syncSkills(vendorSkills, target);
+            expect(res.skipped.find((s) => s.name === 'ponytail')).toBeDefined();
+            expect(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')).toBe(content);
+        }
+        expect(fs.readFileSync(path.join(target, 'ponytail-help', MANAGED_MARKER), 'utf8')).toBe(MANAGED_MARKER_CONTENT);
     });
 });
