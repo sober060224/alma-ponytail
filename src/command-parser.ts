@@ -15,7 +15,9 @@ export type ParsedCommand =
     | { kind: 'set'; mode: RuntimeMode }
     | { kind: 'report' }
     | { kind: 'deactivate' }
+    | { kind: 'reset' }
     | { kind: 'set-default'; mode: RuntimeMode }
+    | { kind: 'band-unsupported' }
     | { kind: 'skill-alias'; skill: SkillAliasName; args: string }
     | { kind: 'invalid'; input: string };
 
@@ -68,7 +70,7 @@ export function parsePonytailCommand(content: string, currentMode: RuntimeMode =
     }
 
     if (!name) {
-        const plain = text.toLowerCase().replace(/[.!?\s]+$/, '');
+        const plain = text.toLowerCase().replace(/[\s.!?。！？]+$/, '');
         if (plain === 'stop ponytail' || plain === 'normal mode') return { kind: 'deactivate' };
         return null;
     }
@@ -87,12 +89,14 @@ export function parsePonytailCommand(content: string, currentMode: RuntimeMode =
     const tokens = rest.toLowerCase().split(/\s+/);
     const primary = tokens[0];
     if (primary === 'status') return { kind: 'report' };
+    if (primary === 'reset') return { kind: 'reset' };
+    if (primary === 'band') return { kind: 'band-unsupported' };
     if (primary === 'default') {
         const target = tokens[1];
-        if (tokens.length === 2 && isRuntimeMode(target)) return { kind: 'set-default', mode: target };
+        if (isRuntimeMode(target)) return { kind: 'set-default', mode: target };
         return { kind: 'invalid', input: rest };
     }
-    if (tokens.length === 1 && isRuntimeMode(primary)) return { kind: 'set', mode: primary };
+    if (isRuntimeMode(primary)) return { kind: 'set', mode: primary };
     return { kind: 'invalid', input: rest };
 }
 

@@ -176,11 +176,12 @@ describe('Ticket #3: status bar aligns with status command', () => {
     test('tag command with null/empty thread id on default thread updates status bar and status command consistently', async () => {
         for (const tid of [null, '']) {
             const dir = tempDir();
-            const { ctx, handlers, commands, bar } = mockContext(dir);
+            const { ctx, handlers, bar } = mockContext(dir);
             await activate(ctx, { skillsDir });
             await fire(handlers, 'chat.message.willSend', { threadId: tid, content: '<ponytail> ultra' });
-            expect(bar.text).toBe('Ponytail: ULTRA');
-            expect((await commands.status.handler()).mode).toBe('ultra');
+            // Without a last active thread, missing/empty ids never write __default__.mode.
+            expect(fs.existsSync(path.join(dir, 'threads', '__default__.mode'))).toBe(false);
+            expect(bar.text).toBe('Ponytail: FULL');
         }
     });
 

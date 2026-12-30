@@ -90,21 +90,22 @@ export async function activate(context: any, options?: { skillsDir?: string; map
         context.logger.warn('ponytail: status bar unavailable: ' + (err?.message || String(err)));
     }
 
-    // Keep config.json, legacy global mode, Alma settings storage, and status bar consistent.
+    // config.json `defaultMode` is the single source of truth. Settings sync from config is
+    // one-way at startup; only user-initiated settings edits write back to config.json.
+    const syncSettingsTo = (mode: string) => {
+        try {
+            const update = context.settings?.update;
+            if (typeof update === 'function' && context.settings.get('defaultMode', undefined) !== mode) {
+                Promise.resolve(update.call(context.settings, 'defaultMode', mode)).catch((err: any) =>
+                    context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err))));
+            }
+        } catch (err: any) {
+            context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err)));
+        }
+    };
     const applyDefaultMode = (mode: ReturnType<typeof readDefaultMode>['mode'], fromSettings = false) => {
         writeDefaultModeFile(stateDir, mode);
-        store.writeLegacy(mode);
-        if (!fromSettings) {
-            try {
-                const update = context.settings?.update;
-                if (typeof update === 'function' && context.settings.get('defaultMode', undefined) !== mode) {
-                    Promise.resolve(update.call(context.settings, 'defaultMode', mode)).catch((err: any) =>
-                        context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err))));
-                }
-            } catch (err: any) {
-                context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err)));
-            }
-        }
+        if (!fromSettings) syncSettingsTo(mode);
         updateStatusBar();
     };
 
@@ -113,15 +114,19 @@ export async function activate(context: any, options?: { skillsDir?: string; map
         if (typeof context.settings?.onDidChange === 'function') {
             disposables.push(context.settings.onDidChange((evt: any) => {
                 if (evt?.key === 'defaultMode' && isRuntimeMode(evt?.newValue)) {
-                    applyDefaultMode(evt.newValue, true);
-                    context.logger.info('ponytail: default synced from extension settings: ' + evt.newValue);
+                    // Skip write-back when config.json already holds this value (own sync or no-op).
+                    if (readDefaultMode(stateDir).mode === evt.newValue) return;
+                    try {
+                        applyDefaultMode(evt.newValue, true);
+                        context.logger.info('ponytail: default synced from extension settings: ' + evt.newValue);
+                    } catch (err: any) {
+                        context.logger.warn('ponytail: settings.defaultMode write-back skipped: ' + (err?.message || String(err)));
+                    }
                 }
             }));
-            const initial = context.settings.get('defaultMode', undefined);
-            if (isRuntimeMode(initial) && initial !== readDefaultMode(stateDir).mode) {
-                applyDefaultMode(initial, true);
-            }
         }
+        // Startup: config wins — push config defaultMode into Alma settings, never the reverse.
+        syncSettingsTo(readDefaultMode(stateDir).mode);
     } catch (err: any) {
         context.logger.warn('ponytail: settings.onDidChange unavailable: ' + (err?.message || String(err)));
     }
@@ -154,18 +159,40 @@ export async function activate(context: any, options?: { skillsDir?: string; map
                 header = formatModeStatusReport(currentMode, readDefaultMode(stateDir));
                 context.logger.info('ponytail: ' + header);
             } else if (command.kind === 'set-default') {
-                applyDefaultMode(command.mode);
-                header = `PONYTAIL DEFAULT MODE SAVED — default: ${command.mode}, current: ${resolveEffective(threadId).level}` +
-                    (process.env.PONYTAIL_DEFAULT_MODE ? ` (note: PONYTAIL_DEFAULT_MODE=${process.env.PONYTAIL_DEFAULT_MODE} still overrides it)` : '');
-                context.logger.info('ponytail: default saved ' + command.mode);
-                notify(context, `Ponytail default level: ${command.mode}`);
+                try {
+                    applyDefaultMode(command.mode);
+                    const info = store.effectiveInfo(threadId);
+                    header = `PONYTAIL DEFAULT MODE SAVED — global default: ${command.mode}, current thread effective level: ${info.mode} (source: ${info.source})` +
+                        (process.env.PONYTAIL_DEFAULT_MODE ? ` (note: PONYTAIL_DEFAULT_MODE=${process.env.PONYTAIL_DEFAULT_MODE} still overrides it)` : '');
+                } catch (err: any) {
+                    header = `PONYTAIL DEFAULT SAVE FAILED — ${err?.message || String(err)}`;
+                }
+                context.logger.info('ponytail: ' + header);
+                notify(context, header);
+            } else if (command.kind === 'reset') {
+                store.reset(threadId);
+                const info = store.effectiveInfo(threadId);
+                header = `PONYTAIL THREAD RESET — following default; current thread effective level: ${info.mode} (source: ${info.source})`;
+                context.logger.info('ponytail: ' + header);
+                notify(context, header);
+            } else if (command.kind === 'band-unsupported') {
+                header = 'PONYTAIL BAND UNSUPPORTED — band is Claude Code only. No ponytail level or setting was changed.';
+                context.logger.info('ponytail: band unsupported');
             } else if (command.kind === 'deactivate') {
                 store.write('off', threadId);
-                header = `PONYTAIL MODE OFF (thread ${threadId || 'default'})`;
+                header = `PONYTAIL MODE OFF (thread ${threadId || 'default'}) — rules disabled for this thread`;
                 context.logger.info('ponytail: ' + header);
                 notify(context, 'Ponytail turned off for this thread');
             } else {
-                header = `PONYTAIL INVALID COMMAND — "${command.input}". Usage: /ponytail [off|lite|full|ultra|status|default <mode>]`;
+                if (command.input.toLowerCase().startsWith('default')) {
+                    header = command.input.toLowerCase().startsWith('default review')
+                        ? 'PONYTAIL INVALID COMMAND — review is not a default level. Use the /ponytail-review skill alias instead.'
+                        : `PONYTAIL INVALID COMMAND — "${command.input}". Usage: /ponytail default <off|lite|full|ultra>`;
+                } else if (command.input.toLowerCase().startsWith('review')) {
+                    header = 'PONYTAIL INVALID COMMAND — review is not a session level. Use the /ponytail-review skill alias instead.';
+                } else {
+                    header = `PONYTAIL INVALID COMMAND — "${command.input}". Usage: /ponytail [off|lite|full|ultra|status|reset|default <mode>]`;
+                }
                 context.logger.warn('ponytail: invalid command ' + command.input);
                 notify(context, header, 'warning');
             }

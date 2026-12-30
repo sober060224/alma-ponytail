@@ -56,7 +56,7 @@ describe('parsePonytailCommand (pi 5.4.0 parity)', () => {
         }
         expect(parsePonytailCommand('/ponytail default')).toEqual({ kind: 'invalid', input: 'default' });
         expect(parsePonytailCommand('/ponytail default review')).toEqual({ kind: 'invalid', input: 'default review' });
-        expect(parsePonytailCommand('/ponytail default full extra')).toEqual({ kind: 'invalid', input: 'default full extra' });
+        expect(parsePonytailCommand('/ponytail default full extra')).toEqual({ kind: 'set-default', mode: 'full' });
     });
 
     test('6 skill aliases rewrite to skill-alias with args', () => {
