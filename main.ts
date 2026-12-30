@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, buildTaskPromptWithRules } from './src/command-parser';
+import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, buildTaskPromptWithRules, matchesSubagentMatcher } from './src/command-parser';
 import { createModeStore } from './src/mode-store';
 import { buildSystemPromptAppend } from './src/prompt-injector';
 import { buildStatus, formatModeStatusReport, readJsonSafe } from './src/status';
 import { isRuntimeMode, readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
 import { syncSkills } from './src/skills-sync';
+import { createMapService } from './src/map-builder';
 
 function resolveStateDir(context: any): string {
     if (typeof context.storagePath === 'string' && context.storagePath) return context.storagePath;
@@ -29,7 +30,7 @@ function notify(context: any, message: string, type: 'info' | 'warning' | 'error
     }
 }
 
-export async function activate(context: any, options?: { skillsDir?: string }) {
+export async function activate(context: any, options?: { skillsDir?: string; mapService?: ReturnType<typeof createMapService> }) {
     const extensionPath: string = context.extensionPath;
     // Vendored modules are loaded at runtime from the plugin directory, so the path
     // must be absolute (the bundler does not rewrite dynamic require calls).
@@ -44,6 +45,7 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
     const lastInjectFile = path.join(stateDir, 'last-system-inject.json');
     const lastModeFile = path.join(stateDir, 'last-mode-change.json');
     const disposables: Array<{ dispose(): void }> = [];
+    const mapService = options?.mapService || createMapService();
 
     // 1. Sync the 7 vendored skills into Alma's personal skills directory (managed-only).
     let skillSyncResult: any = null;
@@ -223,12 +225,26 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
                 writeJson(lastInjectFile, { mode, injected: false, threadId });
                 return;
             }
-            output.systemPrompt = String(input?.systemPrompt || '') + '\n\n' + rules;
+            let text = rules;
+            if (mode !== 'off' && process.env.PONYTAIL_MAP !== '0' && threadId) {
+                try {
+                    // Sync cache lookup only; kick off path resolution + background scan for next turn.
+                    void mapService.resolveWorkspacePath(threadId);
+                    const map = mapService.getCachedForThread(threadId);
+                    if (map) {
+                        const endMarker = '<!-- alma-ponytail:end -->';
+                        text = rules.includes(endMarker)
+                            ? rules.replace(endMarker, map + '\n' + endMarker)
+                            : rules + '\n\n' + map;
+                    }
+                } catch { /* map failure never drops rules */ }
+            }
+            output.systemPrompt = String(input?.systemPrompt || '') + '\n\n' + text;
             writeJson(lastInjectFile, {
                 mode,
                 injected: true,
-                ruleLength: rules.length,
-                head: rules.slice(0, 60),
+                ruleLength: text.length,
+                head: text.slice(0, 60),
                 threadId,
                 systemPromptLength: output.systemPrompt.length,
             });
@@ -247,6 +263,7 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
             const mode = store.effective(typeof threadId === 'string' ? threadId : null);
             const rules = buildSystemPromptAppend(ptInstructions, mode);
             if (!rules) return;
+            if (!matchesSubagentMatcher(process.env.PONYTAIL_SUBAGENT_MATCHER, [input?.args?.subagent_type, input?.args?.agent_id])) return;
             const currentPrompt = String(input?.args?.prompt ?? '');
             const nextPrompt = buildTaskPromptWithRules(currentPrompt, rules);
             if (nextPrompt !== currentPrompt) {
@@ -279,6 +296,7 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
 
     return {
         dispose() {
+            try { mapService.dispose(); } catch { /* best effort */ }
             for (const d of disposables) {
                 try { d.dispose(); } catch { /* already disposed */ }
             }

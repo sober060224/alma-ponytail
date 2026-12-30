@@ -214,3 +214,48 @@ describe('Ticket #3: status bar aligns with status command', () => {
         // verify status with no args also agrees with the current status bar text.
         expect((await commands.status.handler()).mode.toUpperCase()).toBe(bar.text.replace('Ponytail: ', ''));
     });
+
+describe('Ticket #9: Task subagent matcher filter', () => {
+    async function runTask(matcher: string | undefined, args: any, mode = 'full') {
+        const dir = tempDir();
+        const { ctx, handlers } = mockContext(dir, false);
+        if (matcher === undefined) delete process.env.PONYTAIL_SUBAGENT_MATCHER;
+        else process.env.PONYTAIL_SUBAGENT_MATCHER = matcher;
+        try {
+            await activate(ctx, { skillsDir });
+            await fire(handlers, 'chat.message.willSend', { threadId: 't1', content: '/ponytail ' + mode });
+            return await fire(handlers, 'tool.willExecute', { tool: 'Task', args, context: { threadId: 't1' } });
+        } finally {
+            delete process.env.PONYTAIL_SUBAGENT_MATCHER;
+        }
+    }
+
+    test('explore|code only matches named subagent types (subagent_type or agent_id)', async () => {
+        expect((await runTask('explore|code', { prompt: 'x', subagent_type: 'explore' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore|code', { prompt: 'x', agent_id: 'code-reviewer' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore|code', { prompt: 'x', subagent_type: 'general' })).args).toBeUndefined();
+        expect((await runTask('explore|code', { prompt: 'x' })).args).toBeUndefined();
+    });
+
+    test('case-insensitive hit', async () => {
+        expect((await runTask('EXPLORER', { prompt: 'x', subagent_type: 'Explorer' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+    });
+
+    test('invalid regex or over-long pattern falls back to inject always', async () => {
+        expect((await runTask('[', { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('z'.repeat(201), { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+    });
+
+    test('unset matcher injects into all Task calls and off level never injects', async () => {
+        expect((await runTask(undefined, { prompt: 'x', subagent_type: 'general' })).args?.prompt).toContain('PONYTAIL MODE ACTIVE');
+        expect((await runTask('explore', { prompt: 'x', subagent_type: 'explore' }, 'off')).args).toBeUndefined();
+    });
+
+    test('over-long candidate is truncated to 256 chars and does not hang', async () => {
+        const start = Date.now();
+        // Match only beyond index 256 -> must NOT match after truncation.
+        const out = await runTask('z$', { prompt: 'x', subagent_type: 'a'.repeat(300) + 'z' });
+        expect(out.args).toBeUndefined();
+        expect(Date.now() - start).toBeLessThan(2000);
+    });
+});
