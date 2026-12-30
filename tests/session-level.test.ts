@@ -153,11 +153,13 @@ describe('Ticket #6: mode store & precedence', () => {
         expect(fs.readdirSync(dir).filter((f) => f.includes('.tmp'))).toEqual([]);
         fs.unlinkSync(link);
 
-        const sym = path.join(dir, 'sym.json');
+        const real = path.join(dir, 'real.json');
+        fs.writeFileSync(real, '{"defaultMode":"full"}');
+        fs.unlinkSync(cfg);
         try {
-            fs.symlinkSync(cfg, sym);
+            fs.symlinkSync(real, cfg);
             expect(() => writeDefaultModeFile(dir, 'ultra')).toThrow();
-            expect(fs.readFileSync(cfg, 'utf8')).toBe('{"defaultMode":"full"}');
+            expect(fs.readFileSync(real, 'utf8')).toBe('{"defaultMode":"full"}');
         } catch (err: any) {
             if (err?.code !== 'EPERM' && err?.code !== 'EACCES') throw err;
         }
