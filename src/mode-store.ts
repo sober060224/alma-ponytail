@@ -14,6 +14,7 @@ export interface ModeStore {
     write(mode: RuntimeMode, threadId?: string | null): void;
     effective(threadId?: string | null): RuntimeMode;
     getDefaultMode(): RuntimeMode;
+    writeLegacy(mode: RuntimeMode): void;
 }
 
 const FALLBACK_THREAD_KEY = '__default__';
@@ -24,32 +25,36 @@ function safeThreadKey(threadId?: string | null): string {
 }
 
 export function createModeStore(stateDir: string, io: ModeFlagIo): ModeStore {
-    // v1 layout used a single mode file; v0.1.0 keeps per-thread flags under threads/<key>
-    // and reads a legacy global `mode` file as a fallback so old installs keep their level.
     const legacyFile = path.join(stateDir, 'mode');
     const threadsDir = path.join(stateDir, 'threads');
 
     const threadFile = (threadId?: string | null) => path.join(threadsDir, safeThreadKey(threadId) + '.mode');
 
-    const read = (threadId?: string | null): RuntimeMode | null => {
+    const readSpecific = (threadId?: string | null): RuntimeMode | null => {
         const specific = io.readModeFlag(threadFile(threadId));
-        if (isRuntimeMode(specific)) return specific;
+        return isRuntimeMode(specific) ? specific : null;
+    };
+    const readLegacy = (): RuntimeMode | null => {
         const legacy = io.readModeFlag(legacyFile);
         return isRuntimeMode(legacy) ? legacy : null;
     };
-
     const getDefaultMode = () => readDefaultMode(stateDir).mode;
 
     return {
-        read,
+        read: (threadId) => readSpecific(threadId) ?? readLegacy(),
         write(mode, threadId) {
             if (!isRuntimeMode(mode)) throw new Error('Invalid ponytail mode: ' + String(mode));
-            // Write "off" literally (deleting would fall back to default). Also clear a stale
-            // legacy single-flag file on write? No: keep legacy untouched, specific file wins.
+            // Write "off" literally (deleting would fall back to default).
             io.writeModeFlag(threadFile(threadId), mode);
         },
+        writeLegacy(mode) {
+            io.writeModeFlag(legacyFile, mode);
+        },
         effective(threadId) {
-            return read(threadId) ?? getDefaultMode();
+            // Precedence: explicit thread flag > configured/env default > legacy global file > full.
+            // Legacy global `mode` must not override a user-configured default.
+            return readSpecific(threadId)
+                ?? (readDefaultMode(stateDir).source !== 'fallback' ? getDefaultMode() : readLegacy() ?? getDefaultMode());
         },
         getDefaultMode,
     };

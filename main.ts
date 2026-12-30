@@ -6,7 +6,7 @@ import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, bu
 import { createModeStore } from './src/mode-store';
 import { buildSystemPromptAppend } from './src/prompt-injector';
 import { buildStatus, formatModeStatusReport, readJsonSafe } from './src/status';
-import { readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
+import { isRuntimeMode, readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
 import { syncSkills } from './src/skills-sync';
 
 function resolveStateDir(context: any): string {
@@ -88,6 +88,42 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
         context.logger.warn('ponytail: status bar unavailable: ' + (err?.message || String(err)));
     }
 
+    // Keep config.json, legacy global mode, Alma settings storage, and status bar consistent.
+    const applyDefaultMode = (mode: ReturnType<typeof readDefaultMode>['mode'], fromSettings = false) => {
+        writeDefaultModeFile(stateDir, mode);
+        store.writeLegacy(mode);
+        if (!fromSettings) {
+            try {
+                const update = context.settings?.update;
+                if (typeof update === 'function' && context.settings.get('defaultMode', undefined) !== mode) {
+                    Promise.resolve(update.call(context.settings, 'defaultMode', mode)).catch((err: any) =>
+                        context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err))));
+                }
+            } catch (err: any) {
+                context.logger.warn('ponytail: settings.defaultMode sync skipped: ' + (err?.message || String(err)));
+            }
+        }
+        updateStatusBar();
+    };
+
+    // Extension settings dialog writes context.settings ('defaultMode' in plugin settings).
+    try {
+        if (typeof context.settings?.onDidChange === 'function') {
+            disposables.push(context.settings.onDidChange((evt: any) => {
+                if (evt?.key === 'defaultMode' && isRuntimeMode(evt?.newValue)) {
+                    applyDefaultMode(evt.newValue, true);
+                    context.logger.info('ponytail: default synced from extension settings: ' + evt.newValue);
+                }
+            }));
+            const initial = context.settings.get('defaultMode', undefined);
+            if (isRuntimeMode(initial) && initial !== readDefaultMode(stateDir).mode) {
+                applyDefaultMode(initial, true);
+            }
+        }
+    } catch (err: any) {
+        context.logger.warn('ponytail: settings.onDidChange unavailable: ' + (err?.message || String(err)));
+    }
+
     // 3. User command handling (/ponytail ..., stop ponytail, /ponytail-* aliases).
     disposables.push(context.events.on('chat.message.willSend', async (input: any, output: any) => {
         try {
@@ -116,8 +152,8 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
                 header = formatModeStatusReport(currentMode, readDefaultMode(stateDir));
                 context.logger.info('ponytail: ' + header);
             } else if (command.kind === 'set-default') {
-                writeDefaultModeFile(stateDir, command.mode);
-                header = `PONYTAIL DEFAULT MODE SAVED — default: ${command.mode}` +
+                applyDefaultMode(command.mode);
+                header = `PONYTAIL DEFAULT MODE SAVED — default: ${command.mode}, current: ${resolveEffective(threadId).level}` +
                     (process.env.PONYTAIL_DEFAULT_MODE ? ` (note: PONYTAIL_DEFAULT_MODE=${process.env.PONYTAIL_DEFAULT_MODE} still overrides it)` : '');
                 context.logger.info('ponytail: default saved ' + command.mode);
                 notify(context, `Ponytail default level: ${command.mode}`);

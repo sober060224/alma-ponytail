@@ -13,6 +13,17 @@
     "onStartup"
   ],
   "contributes": {
+    "configuration": {
+      "title": "Ponytail",
+      "properties": {
+        "defaultMode": {
+          "type": "string",
+          "enum": ["off", "lite", "full", "ultra"],
+          "default": "full",
+          "description": "Default ponytail level for threads without an explicit level"
+        }
+      }
+    },
     "commands": [
       {
         "id": "status",
@@ -34,6 +45,7 @@
   "permissions": [
     "filesystem:read",
     "filesystem:write",
-    "notifications"
+    "notifications",
+    "settings:write"
   ]
 }
