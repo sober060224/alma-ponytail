@@ -75,7 +75,8 @@ function namesIn(file: string, text: string): string[] {
 
 // ponytail: regex, not a parser; misses nested/dynamic definitions.
 export async function scanWorkspace(root: string, opts?: { execFileImpl?: ExecImpl }): Promise<string> {
-    const budget = Number(process.env.PONYTAIL_MAP_CHARS || 2000);
+    const rawBudget = Number(process.env.PONYTAIL_MAP_CHARS);
+    const budget = Number.isFinite(rawBudget) && rawBudget > 0 ? rawBudget : 2000;
     const execImpl = opts?.execFileImpl || (execFile as unknown as ExecImpl);
     const files = (await listFiles(root, execImpl))
         .filter((f) => SAFE_PATH.test(f) && SRC.test(f) && !SKIP_DIR.test(f) && !SKIP_FILE.test(f))
@@ -125,6 +126,7 @@ export function createMapService(options: MapServiceOptions = {}) {
     const threadToPath = new Map<string, string | null>();
     const cache = new Map<string, { text: string }>();
     const inFlight = new Map<string, Promise<void>>();
+    // Paths to refresh on the timer: only the last few active ones, so the set cannot grow forever.
     const recentPaths = new Set<string>();
     let disposed = false;
 
@@ -149,17 +151,23 @@ export function createMapService(options: MapServiceOptions = {}) {
                     const wsPath = typeof ws?.path === 'string' && ws.path ? ws.path : null;
                     threadToPath.set(threadId, wsPath);
                     if (wsPath && !cache.has(wsPath)) {
-                        recentPaths.add(wsPath);
+                        trackRecent(wsPath);
                         requestScan(wsPath);
                     }
                 }
             }
             const p = threadToPath.get(threadId) || null;
-            if (p) recentPaths.add(p);
+            if (p) trackRecent(p);
             return p;
         } catch {
             return null;
         }
+    }
+
+    function trackRecent(p: string) {
+        recentPaths.delete(p);
+        recentPaths.add(p);
+        if (recentPaths.size > 8) recentPaths.delete(recentPaths.values().next().value as string);
     }
 
     function requestScan(workspacePath: string) {

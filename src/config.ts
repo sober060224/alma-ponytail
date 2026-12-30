@@ -22,20 +22,26 @@ export function pluginConfigPath(stateDir: string): string {
     return path.join(stateDir, CONFIG_FILE_NAME);
 }
 
+// Single lenient reader for config.json: missing, unreadable, invalid JSON or a non-object
+// all return null so callers fall back to their defaults.
+export function readConfigObject(stateDir: string): Record<string, any> | null {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(pluginConfigPath(stateDir), 'utf8').replace(/^\uFEFF/, ''));
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
 export function readDefaultMode(stateDir: string, env: NodeJS.ProcessEnv = process.env): DefaultModeResolution {
     const configPath = pluginConfigPath(stateDir);
     const envMode = env[DEFAULT_MODE_ENV];
     if (isRuntimeMode(envMode?.trim().toLowerCase())) {
         return { mode: envMode.trim().toLowerCase() as RuntimeMode, source: 'env', configPath };
     }
-    try {
-        const raw = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
-        const parsed = JSON.parse(raw);
-        if (isRuntimeMode(parsed?.defaultMode)) {
-            return { mode: parsed.defaultMode, source: 'config', configPath };
-        }
-    } catch {
-        // Missing or invalid config.json falls back to full.
+    const parsed = readConfigObject(stateDir);
+    if (isRuntimeMode(parsed?.defaultMode)) {
+        return { mode: parsed.defaultMode, source: 'config', configPath };
     }
     return { mode: DEFAULT_MODE, source: 'fallback', configPath };
 }
@@ -90,12 +96,7 @@ function resolveBooleanFlag(stateDir: string, envName: string, configKey: string
     if (rawEnv !== undefined) {
         return !['', '0', 'false', 'no'].includes(rawEnv.trim().toLowerCase());
     }
-    try {
-        const parsed = JSON.parse(fs.readFileSync(pluginConfigPath(stateDir), 'utf8').replace(/^\uFEFF/, ''));
-        return parsed?.[configKey] === true;
-    } catch {
-        return false;
-    }
+    return readConfigObject(stateDir)?.[configKey] === true;
 }
 
 export function getHideStatus(stateDir: string, env: NodeJS.ProcessEnv = process.env): boolean {

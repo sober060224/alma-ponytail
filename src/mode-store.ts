@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isRuntimeMode, type RuntimeMode } from './command-parser';
-import { DEFAULT_MODE, pluginConfigPath, readDefaultMode, writeDefaultModeFile } from './config';
+import { DEFAULT_MODE, readConfigObject, readDefaultMode, writeDefaultModeFile } from './config';
 
 export { DEFAULT_MODE };
 
@@ -16,6 +16,7 @@ export interface ModeStore {
     read(threadId?: string | null): RuntimeMode | null;
     write(mode: RuntimeMode, threadId?: string | null): void;
     reset(threadId?: string | null): void;
+    hasOverride(threadId?: string | null): boolean;
     effective(threadId?: string | null): RuntimeMode;
     effectiveInfo(threadId?: string | null): { mode: RuntimeMode; source: LevelSource };
     getDefaultMode(): RuntimeMode;
@@ -33,11 +34,7 @@ export function createModeStore(stateDir: string, io: ModeFlagIo): ModeStore {
     // One-time migration: legacy global `mode` leaves runtime resolution and is read
     // only when config.json has no valid defaultMode yet.
     try {
-        let hasConfigDefault = false;
-        try {
-            const parsed = JSON.parse(fs.readFileSync(pluginConfigPath(stateDir), 'utf8').replace(/^\uFEFF/, ''));
-            hasConfigDefault = isRuntimeMode(parsed?.defaultMode);
-        } catch { /* missing or unreadable config */ }
+        const hasConfigDefault = isRuntimeMode(readConfigObject(stateDir)?.defaultMode);
         if (!hasConfigDefault) {
             const legacy = io.readModeFlag(legacyFile);
             if (isRuntimeMode(legacy)) writeDefaultModeFile(stateDir, legacy);
@@ -67,6 +64,10 @@ export function createModeStore(stateDir: string, io: ModeFlagIo): ModeStore {
         reset(threadId) {
             const file = threadFile(threadId);
             if (file) fs.rmSync(file, { force: true });
+        },
+        hasOverride(threadId) {
+            const file = threadFile(threadId);
+            return !!file && fs.existsSync(file);
         },
         effective(threadId) {
             return readSpecific(threadId) ?? getDefaultMode();

@@ -173,6 +173,24 @@ describe('status bar follows activeTid, hideStatus and quietStartup wiring', () 
         expect(notes.length).toBeGreaterThan(0);
     });
 
+    test('quietStartup suppresses background toasts but not command notifications', async () => {
+        const dir = tempDir();
+        // An unmanaged same-named skill dir makes skill sync skip and emit the background warning toast.
+        const skills = tempDir();
+        fs.mkdirSync(path.join(skills, 'ponytail'), { recursive: true });
+        const { ctx, notes } = mockContext(dir);
+        await activate(ctx, { skillsDir: skills });
+        expect(notes.some((m) => m.includes('skills skipped'))).toBe(true);
+
+        const quietDir = tempDir();
+        process.env.PONYTAIL_QUIET_STARTUP = '1';
+        const quiet = mockContext(quietDir);
+        await activate(quiet.ctx, { skillsDir: skills });
+        expect(quiet.notes.length).toBe(0);
+        await fire(quiet.handlers, 'chat.message.willSend', { threadId: 't1', content: '<ponytail> lite' });
+        expect(quiet.notes.some((m) => m.includes('thread level'))).toBe(true);
+    });
+
     test('off shows compact OFF text (not empty) with normal tooltip', async () => {
         const dir = tempDir();
         const { ctx, handlers, bar } = mockContext(dir);

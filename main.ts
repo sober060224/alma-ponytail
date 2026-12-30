@@ -6,7 +6,7 @@ import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, bu
 import { createModeStore } from './src/mode-store';
 import { buildSystemPromptAppend, START_MARKER, END_MARKER, stripPonytailBlock } from './src/prompt-injector';
 import { buildStatus, formatModeStatusReport, formatStatusBar, readJsonSafe } from './src/status';
-import { getHideStatus, isRuntimeMode, readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
+import { DEFAULT_MODE, getHideStatus, getQuietStartup, isRuntimeMode, readConfigObject, readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
 import { syncSkills } from './src/skills-sync';
 import { createMapService } from './src/map-builder';
 
@@ -28,6 +28,12 @@ function notify(context: any, message: string, type: 'info' | 'warning' | 'error
     } catch {
         // Notifications are optional UX sugar.
     }
+}
+
+// Background (non-command) toasts are silenced by quietStartup/quiet; errors always show.
+function notifyBackground(context: any, stateDir: string, message: string, type: 'info' | 'warning' | 'error' = 'info') {
+    if (type !== 'error' && getQuietStartup(stateDir)) return;
+    notify(context, message, type);
 }
 
 export async function activate(context: any, options?: { skillsDir?: string; mapService?: ReturnType<typeof createMapService> }) {
@@ -55,6 +61,9 @@ export async function activate(context: any, options?: { skillsDir?: string; map
         context.logger.error('ponytail: skill sync failed: ' + (err?.message || String(err)));
         skillSyncResult = { error: err?.message || String(err) };
     }
+    if (skillSyncResult?.skipped?.length) {
+        notifyBackground(context, stateDir, `Ponytail skills skipped (unmanaged directories left untouched): ${skillSyncResult.skipped.length}`, 'warning');
+    }
 
     // 2. Status bar indicator: follows only the activated thread.
     let statusBar: any = null;
@@ -62,17 +71,14 @@ export async function activate(context: any, options?: { skillsDir?: string; map
     let activeTid: string | null = null;
     try {
         const current = await Promise.resolve(context.threads?.getActiveThread?.());
-        activeTid = normTidEarly(current?.threadId || current?.id);
+        activeTid = normTid(current?.threadId || current?.id);
     } catch { /* host context threads API optional */ }
     // Missing, null, and empty-string thread ids all mean "no thread": fall back to last active thread.
-    function normTidEarly(tid?: unknown): string | null { return typeof tid === 'string' && tid ? tid : null; }
-    const normTid = normTidEarly;
+    function normTid(tid?: unknown): string | null { return typeof tid === 'string' && tid ? tid : null; }
     const resolveEffective = (threadId?: unknown): { tid: string | null; level: ReturnType<typeof store.effective> } => {
         const tid = normTid(threadId) || activeTid || lastThreadId;
         return { tid, level: store.effective(tid) };
     };
-    const hasThreadOverride = (tid: string | null): boolean =>
-        !!tid && fs.existsSync(path.join(stateDir, 'threads', tid.replace(/[^a-zA-Z0-9_.-]/g, '_') + '.mode'));
     const updateStatusBar = (threadId?: string | null) => {
         // Explicit override only used by direct refresh calls; hook callers pass nothing so activeTid wins.
         const { tid, level } = resolveEffective(threadId || null);
@@ -84,7 +90,7 @@ export async function activate(context: any, options?: { skillsDir?: string; map
                 statusBar.tooltip = 'Ponytail hidden by setting (level: ' + level + ')';
             } else {
                 statusBar.text = formatStatusBar(level);
-                const source = hasThreadOverride(tid) ? 'thread override' : 'default';
+                const source = store.hasOverride(tid) ? 'thread override' : 'default';
                 statusBar.tooltip = 'Ponytail level: ' + level + ' (source: ' + source + ', thread ' + (tid || 'default') + ') | default: ' + store.getDefaultMode();
             }
             statusBar.show();
@@ -128,7 +134,9 @@ export async function activate(context: any, options?: { skillsDir?: string; map
             disposables.push(context.settings.onDidChange((evt: any) => {
                 if (evt?.key === 'defaultMode' && isRuntimeMode(evt?.newValue)) {
                     // Skip write-back when config.json already holds this value (own sync or no-op).
-                    if (readDefaultMode(stateDir).mode === evt.newValue) return;
+                    // Compare the raw config.json value (env never participates in this dedup).
+                    const rawDefault = readConfigObject(stateDir)?.defaultMode;
+                    if ((isRuntimeMode(rawDefault) ? rawDefault : DEFAULT_MODE) === evt.newValue) return;
                     try {
                         applyDefaultMode(evt.newValue, true);
                         context.logger.info('ponytail: default synced from extension settings: ' + evt.newValue);

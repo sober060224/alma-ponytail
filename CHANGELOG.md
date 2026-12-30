@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 - 2026-12-30
+
+### Added
+
+- Session-scoped level semantics: `defaultMode` only affects threads without their own `threads/<tid>.mode` override; `/ponytail reset` drops a thread's override idempotently and `/ponytail default <mode>` never touches the current thread's level.
+- `/ponytail review` and `/ponytail band` are rejected with a message pointing to `/ponytail-review` and to `band` being unsupported on Alma; no level or setting changes.
+- Atomic `config.json` writes (refuses symlinked, hardlinked, invalid or non-object targets), one-way config → Alma setting sync, and a single lenient config reader shared by the mode store and config flags.
+- `PONYTAIL_HIDE_STATUS` / `hideStatus` and `PONYTAIL_QUIET_STARTUP` / `quietStartup` switches (env wins over config; quiet suppresses background toasts).
+- Budgeted per-thread codebase map (`ponytail-map`): resolves the thread's workspace path via the Alma API, scans it asynchronously with `PONYTAIL_MAP_CHARS` budget, injects the cached map on the next turn; `PONYTAIL_MAP=0` disables it.
+- `Task` subagent matcher (`PONYTAIL_SUBAGENT_MATCHER`) and ownership markers (`.alma-ponytail-managed`) for synced skills; unmanaged same-named skill directories are never overwritten.
+
+### Fixed
+
+- Status bar follows the activated thread (`thread.activated`), and prompt injection strips the old paired-marker block before re-injecting so `PONYTAIL MODE ACTIVE` never duplicates.
+- Legacy global `mode` file is no longer read at runtime; it is migrated once into `config.json` only when `config.json` has no valid `defaultMode`.
+
 ## 0.1.3 - 2026-12-30
 
 ### Fixed

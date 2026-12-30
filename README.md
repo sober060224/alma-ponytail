@@ -123,9 +123,21 @@ The `status` command (contributed command id `alma-ponytail.status`) returns JSO
 
 State location: the plugin's storage directory (`context.storagePath`, typically `%APPDATA%\alma\plugin-storage\alma-ponytail`):
 
-- `config.json` — `{ "defaultMode": "<mode>" }`
+- `config.json` — `{ "defaultMode": "<mode>" }` plus optional `"hideStatus"` / `"quietStartup"` booleans
 - `threads/<threadId>.mode` — per-thread level
 - `mode` — legacy single-flag file, never written by `/ponytail default` and read only once for one-time migration
+
+Environment variables and `config.json` flags (an env var, when set, wins over the matching `config.json` key):
+
+| Env var / `config.json` key | Default | Effect |
+| --- | --- | --- |
+| `PONYTAIL_HIDE_STATUS` / `"hideStatus"` | `false` | Empties the status bar text (its tooltip still shows the level, marked `hidden by setting`); rules still inject |
+| `PONYTAIL_QUIET_STARTUP` / `"quietStartup"` | `false` | Suppresses background (non-command, non-error) toasts such as the skipped-skills warning; command replies are unaffected |
+| `PONYTAIL_MAP` | `1` | Set to `0` to disable the codebase map appended to injected rules |
+| `PONYTAIL_MAP_CHARS` | `2000` | Character budget for the codebase map; invalid or non-positive values fall back to `2000` |
+| `PONYTAIL_SUBAGENT_MATCHER` | (none) | Case-insensitive regex; only `Task` calls whose `subagent_type` or `agent_id` matches get rules appended (invalid regex or one longer than 200 chars means no filter) |
+
+Boolean env vars treat `0`, `false`, `no` and empty as false, anything else as true. `/ponytail band ...` is not supported on Alma: it is rejected with a message and changes no level or setting. `/ponytail review` is likewise rejected and points to the `/ponytail-review` skill alias.
 
 This plugin deliberately does **not** read Codex/Pi's `%APPDATA%\ponytail` directory, so changing a level here never affects other tools.
 
