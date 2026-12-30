@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { extractUserPrompt, parsePonytailCommand } from './src/command-parser';
+import { parsePonytailCommand, extractPromptText, buildSkillAliasInstruction, buildTaskPromptWithRules } from './src/command-parser';
 import { createModeStore } from './src/mode-store';
 import { buildSystemPromptAppend } from './src/prompt-injector';
-import { buildStatus, readJsonSafe } from './src/status';
+import { buildStatus, formatModeStatusReport, readJsonSafe } from './src/status';
+import { readDefaultMode, resolveAlmaSkillsDir, writeDefaultModeFile } from './src/config';
+import { syncSkills } from './src/skills-sync';
 
-// context.storagePath is Alma's per-plugin storage dir; the fallback keeps the same layout
-// as the earlier combined plugin when a host does not provide it.
 function resolveStateDir(context: any): string {
     if (typeof context.storagePath === 'string' && context.storagePath) return context.storagePath;
     return path.join(os.homedir(), '.config', 'alma', 'ponytail');
@@ -21,12 +21,21 @@ function writeJson(file: string, data: any) {
     } catch { /* evidence logging is best effort */ }
 }
 
-export async function activate(context: any) {
+function notify(context: any, message: string, type: 'info' | 'warning' | 'error' = 'info') {
+    try {
+        context.ui?.showNotification?.(message, { type, duration: 4000 });
+    } catch {
+        // Notifications are optional UX sugar.
+    }
+}
+
+export async function activate(context: any, options?: { skillsDir?: string }) {
     const extensionPath: string = context.extensionPath;
     // Vendored modules are loaded at runtime from the plugin directory, so the path
     // must be absolute (the bundler does not rewrite dynamic require calls).
     const require = createRequire(path.join(extensionPath, 'package.json'));
-    const hooksDir = path.join(extensionPath, 'vendor', 'ponytail', 'hooks');
+    const vendorPonytail = path.join(extensionPath, 'vendor', 'ponytail');
+    const hooksDir = path.join(vendorPonytail, 'hooks');
     const ptConfig = require(path.join(hooksDir, 'ponytail-config.js'));
     const ptInstructions = require(path.join(hooksDir, 'ponytail-instructions.js'));
 
@@ -36,30 +45,86 @@ export async function activate(context: any) {
     const lastModeFile = path.join(stateDir, 'last-mode-change.json');
     const disposables: Array<{ dispose(): void }> = [];
 
+    // 1. Sync the 7 vendored skills into Alma's personal skills directory (managed-only).
+    let skillSyncResult: any = null;
+    try {
+        skillSyncResult = syncSkills(path.join(vendorPonytail, 'skills'), resolveAlmaSkillsDir(options?.skillsDir), context.logger);
+    } catch (err: any) {
+        context.logger.error('ponytail: skill sync failed: ' + (err?.message || String(err)));
+        skillSyncResult = { error: err?.message || String(err) };
+    }
+
+    // 2. Status bar indicator (optional; created off/invisible when unavailable).
+    let statusBar: any = null;
+    const updateStatusBar = () => {
+        if (!statusBar) return;
+        try {
+            statusBar.text = 'Ponytail: ' + store.getDefaultMode().toUpperCase();
+            statusBar.tooltip = 'Ponytail default level: ' + store.getDefaultMode() + ' (per-thread levels may differ)';
+            statusBar.show();
+        } catch (err: any) {
+            context.logger.warn('ponytail: status bar update failed: ' + (err?.message || String(err)));
+        }
+    };
+    try {
+        if (typeof context.ui?.createStatusBarItem === 'function') {
+            statusBar = context.ui.createStatusBarItem({ id: 'ponytail-mode', alignment: 'right', priority: 100 });
+            disposables.push(statusBar);
+            updateStatusBar();
+        }
+    } catch (err: any) {
+        statusBar = null;
+        context.logger.warn('ponytail: status bar unavailable: ' + (err?.message || String(err)));
+    }
+
+    // 3. User command handling (/ponytail ..., stop ponytail, /ponytail-* aliases).
     disposables.push(context.events.on('chat.message.willSend', async (input: any, output: any) => {
         try {
-            const prompt = extractUserPrompt(input?.content || '');
-            const command = parsePonytailCommand(prompt);
+            const prompt = extractPromptText(input);
+            const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
+            const currentMode = store.effective(threadId);
+            const command = parsePonytailCommand(prompt, currentMode, store.getDefaultMode());
             if (!command) return;
 
             let header: string;
-            if (command.kind === 'set') {
-                store.write(command.mode);
-                header = command.mode === 'off' ? 'PONYTAIL MODE OFF' : 'PONYTAIL MODE CHANGED — level: ' + command.mode;
+            if (command.kind === 'skill-alias') {
+                header = buildSkillAliasInstruction(command.skill, command.args);
+                context.logger.info(`ponytail: skill alias -> ${command.skill}`);
+            } else if (command.kind === 'set') {
+                store.write(command.mode, threadId);
+                header = command.mode === 'off'
+                    ? `PONYTAIL MODE OFF (thread ${threadId || 'default'})`
+                    : `PONYTAIL MODE CHANGED — level: ${command.mode}`;
+                context.logger.info('ponytail: ' + header);
+                notify(context, `Ponytail thread level: ${command.mode}`);
             } else if (command.kind === 'report') {
-                header = 'PONYTAIL MODE ACTIVE — level: ' + store.effective();
+                header = formatModeStatusReport(currentMode, readDefaultMode(stateDir));
+                context.logger.info('ponytail: ' + header);
+            } else if (command.kind === 'set-default') {
+                writeDefaultModeFile(stateDir, command.mode);
+                header = `PONYTAIL DEFAULT MODE SAVED — default: ${command.mode}` +
+                    (process.env.PONYTAIL_DEFAULT_MODE ? ` (note: PONYTAIL_DEFAULT_MODE=${process.env.PONYTAIL_DEFAULT_MODE} still overrides it)` : '');
+                context.logger.info('ponytail: default saved ' + command.mode);
+                notify(context, `Ponytail default level: ${command.mode}`);
+            } else if (command.kind === 'deactivate') {
+                store.write('off', threadId);
+                header = `PONYTAIL MODE OFF (thread ${threadId || 'default'})`;
+                context.logger.info('ponytail: ' + header);
+                notify(context, 'Ponytail turned off for this thread');
             } else {
-                store.write('off');
-                header = 'PONYTAIL MODE OFF';
+                header = `PONYTAIL INVALID COMMAND — "${command.input}". Usage: /ponytail [off|lite|full|ultra|status|default <mode>]`;
+                context.logger.warn('ponytail: invalid command ' + command.input);
+                notify(context, header, 'warning');
             }
 
-            // Replace the command text so the model only sees the short confirmation.
+            // Replace the command text so the model only sees the short confirmation/instruction.
+            // Alma willSend only consumes output.content (it rewrites text parts from output.content).
             output.content = header;
-            context.logger.info('ponytail: ' + header);
             writeJson(lastModeFile, {
-                mode: store.effective(),
+                mode: store.effective(threadId),
+                kind: command.kind,
                 feedback: header,
-                threadId: input?.threadId || null,
+                threadId,
                 prompt: prompt.slice(0, 200),
             });
         } catch (err: any) {
@@ -67,12 +132,14 @@ export async function activate(context: any) {
         }
     }));
 
+    // 4. Per-turn system prompt injection (fail-open).
     disposables.push(context.events.on('chat.system.transform', async (input: any, output: any) => {
-        const mode = store.effective();
+        const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
+        const mode = store.effective(threadId);
         try {
             const rules = buildSystemPromptAppend(ptInstructions, mode);
             if (!rules) {
-                writeJson(lastInjectFile, { mode, injected: false, threadId: input?.threadId || null });
+                writeJson(lastInjectFile, { mode, injected: false, threadId });
                 return;
             }
             output.systemPrompt = String(input?.systemPrompt || '') + '\n\n' + rules;
@@ -81,7 +148,7 @@ export async function activate(context: any) {
                 injected: true,
                 ruleLength: rules.length,
                 head: rules.slice(0, 60),
-                threadId: input?.threadId || null,
+                threadId,
                 systemPromptLength: output.systemPrompt.length,
             });
         } catch (err: any) {
@@ -90,9 +157,37 @@ export async function activate(context: any) {
         }
     }));
 
+    // 5. Task subagent guard: tool.willExecute is NOT filtered by isolated/subagent threadId,
+    // so ensure Task prompts carry the parent thread's ponytail rules (without duplicating).
+    disposables.push(context.events.on('tool.willExecute', (input: any, output: any) => {
+        try {
+            if (input?.tool !== 'Task') return;
+            const threadId = input?.context?.threadId || input?.threadId || null;
+            const mode = store.effective(typeof threadId === 'string' ? threadId : null);
+            const rules = buildSystemPromptAppend(ptInstructions, mode);
+            if (!rules) return;
+            const currentPrompt = String(input?.args?.prompt ?? '');
+            const nextPrompt = buildTaskPromptWithRules(currentPrompt, rules);
+            if (nextPrompt !== currentPrompt) {
+                output.args = { ...(input.args || {}), prompt: nextPrompt };
+            }
+        } catch (err: any) {
+            context.logger.error('ponytail: Task rule append failed: ' + (err?.message || String(err)));
+        }
+    }));
+
     disposables.push(context.commands.register('status', {
         title: 'Ponytail status',
-        handler: async () => buildStatus(store.effective(), readJsonSafe(lastInjectFile), readJsonSafe(lastModeFile)),
+        handler: async () => {
+            const def = readDefaultMode(stateDir);
+            return buildStatus(
+                store.effective(null),
+                def,
+                readJsonSafe(lastInjectFile),
+                readJsonSafe(lastModeFile),
+                skillSyncResult,
+            );
+        },
     }));
 
     return {
