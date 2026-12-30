@@ -1,0 +1,137 @@
+# alma-ponytail
+
+**把 Ponytail（偷懒资深开发模式）移植到 Alma。** 按 thread 隔离档位、可配置默认档、七个 skill 自动同步、子代理规则注入。
+
+[English →](./README.md)
+
+> **社区移植，非官方。** 本插件把 Dietrich Gebert（v5.4.0）的 [ponytail](https://github.com/DietrichGebert/ponytail) 移植到 [Alma](https://alma.app) 插件 API，与上游作者无关。
+
+[![CI](https://github.com/sober060224/alma-ponytail/actions/workflows/ci.yml/badge.svg)](https://github.com/sober060224/alma-ponytail/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sober060224/alma-ponytail)](https://github.com/sober060224/alma-ponytail/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+![Alma](https://img.shields.io/badge/Alma-%3E%3D0.1.0-blue)
+
+## 功能
+
+- 🎚️ **四档位** — `off`、`lite`、`full`、`ultra`，每轮请求把规则注入系统提示。
+- 🧵 **按 thread 隔离** — 每个会话 thread 各自记录档位。
+- ⚙️ **可配置默认档** — 新 thread 继承默认档（`/ponytail default <mode>`）。
+- 🛠️ **同步七个 skill** — 主 skill `ponytail` 加 `ponytail-audit`、`-debt`、`-gain`、`-help`、`-review`、`-task-to-pr`，激活时复制到 Alma 个人 skills 目录（只覆盖带管理标记的目录，绝不覆盖你自己的同名目录）。
+- 🔤 **Skill 别名** — `/ponytail-review`、`/ponytail-audit` 等会指示模型调用对应 skill。
+- 🤖 **覆盖子代理** — 把当前 thread 规则追加进 `Task` 子代理的 prompt。
+- 📊 **状态栏** — 显示默认档；每次切档弹一条提示。
+
+## 演示
+
+```
+你：/ponytail ultra
+Alma: PONYTAIL MODE CHANGED — level: ultra
+
+你：/ponytail status
+Alma: Ponytail status — current thread level: ultra | default level: full (source: fallback)
+
+你：/ponytail default lite
+Alma: PONYTAIL DEFAULT MODE SAVED — default: lite
+
+你：/ponytail
+Alma: Ponytail status — current thread level: ultra | default level: lite (source: config)
+
+你：/ponytail-review src/auth.ts
+Alma: Use the Skill tool to invoke the "ponytail-review" skill immediately and follow its instructions.
+      User-supplied arguments (pass them to the skill verbatim):
+      src/auth.ts
+```
+
+## 安装
+
+三种方式任选其一。
+
+**方式 A — Alma 桌面端。** 打开 **Settings → Plugins → Install**，粘贴 GitHub URL 并确认：
+
+```
+https://github.com/sober060224/alma-ponytail
+```
+
+**方式 B — HTTP API**（Alma 服务端默认端口 `23001`，安装字段是 `sourcePath`）：
+
+```bash
+curl -sS -X POST http://127.0.0.1:23001/api/plugins \
+  -H "Content-Type: application/json" \
+  -d '{"sourcePath":"https://github.com/sober060224/alma-ponytail","source":"global"}'
+```
+
+**方式 C — 本地克隆。** 克隆仓库后用本地绝对路径安装：
+
+```bash
+git clone https://github.com/sober060224/alma-ponytail.git
+curl -sS -X POST http://127.0.0.1:23001/api/plugins \
+  -H "Content-Type: application/json" \
+  -d '{"sourcePath":"/absolute/path/to/alma-ponytail","source":"global"}'
+```
+
+安装后如插件未启用，请在设置里启用。
+
+> 安装器拉取 `main` 分支，要求 `manifest.json` 在仓库根；不会执行 `npm install`，运行期依赖全部 vendor 进仓库。
+
+## 使用
+
+| 命令 | 作用 |
+| --- | --- |
+| `/ponytail lite` / `full` / `ultra` / `off` | 设置当前 thread 档位 |
+| `/ponytail status` | 报告当前档位与默认档 |
+| `/ponytail default <off\|lite\|full\|ultra>` | 设置默认档 |
+| `/ponytail`（无参） | 当前非 off 时只报告状态；当前为 off 时切回默认档（默认档是 off 则切 full） |
+| `stop ponytail` / `normal mode` | 关闭当前 thread 的 ponytail |
+
+Skill 别名（模型调用同名 skill，附加参数原样传入）：
+
+| 别名 | Skill |
+| --- | --- |
+| `/ponytail-review` | `ponytail-review` |
+| `/ponytail-audit` | `ponytail-audit` |
+| `/ponytail-debt` | `ponytail-debt` |
+| `/ponytail-gain` | `ponytail-gain` |
+| `/ponytail-help` | `ponytail-help` |
+| `/ponytail-task-to-pr` | `ponytail-task-to-pr` |
+
+`status` 命令（命令 id `alma-ponytail.status`）返回 JSON：当前档位、默认档、默认档来源、配置文件路径、最近注入与最近切档。
+
+## 配置
+
+**默认档优先级**（从高到低）：
+
+1. 环境变量 `PONYTAIL_DEFAULT_MODE`
+2. 本插件自己的 `config.json`（由 `/ponytail default <mode>` 写入）
+3. `full`
+
+状态目录：插件存储目录（`context.storagePath`，通常是 `%APPDATA%\alma\plugin-storage\alma-ponytail`）：
+
+- `config.json` — `{ "defaultMode": "<mode>" }`
+- `threads/<threadId>.mode` — 每个 thread 的档位
+- `mode` — 旧版单文件（作为兼容回退读取）
+
+本插件**不读** Codex/Pi 的 `%APPDATA%\ponytail`，在 Alma 里切档不会影响其他工具。
+
+## 已知限制
+
+- **切档指令仍会过一轮模型**：Alma 的 `chat.message.willSend` 不支持取消本轮，`/ponytail …` 被改写成简短确认后由模型回复，不是宿主即时处理。
+- **isolated 线程不投递 chat hook**：isolated thread 收不到 `chat.system.transform` / `chat.message.willSend`。
+- **slash 命令非宿主原生**：Alma 没有插件原生 slash 命令注册表，这些只是被插件识别的普通消息。
+- **子代理靠 Task 注入而非 system transform**：实测 Task 子代理收不到插件 `chat.system.transform`，故插件把当前 thread 规则追加到 `Task` 工具的 `prompt`（已含 `PONYTAIL MODE ACTIVE` 时不重复）。
+- **状态栏/提示依赖 Alma 版本与权限**：`createStatusBarItem` / `showNotification` 不可用或 `notifications` 权限未授予时静默跳过，不影响核心功能。
+
+## 开发
+
+```bash
+bun test                 # 单元测试
+bun build main.ts --target node --format esm --external electron --external zod --outfile dist/main.mjs
+```
+
+CI（`.github/workflows/ci.yml`）在每次 push / PR 上运行两者。
+
+## 致谢与许可
+
+- 上游 ponytail © 2026 Dietrich Gebert — <https://github.com/DietrichGebert/ponytail>，MIT。
+- 由 sober060224 移植到 Alma，社区移植。
+
+MIT License，见 [LICENSE](./LICENSE)；上游许可保留在 [`vendor/ponytail/LICENSE`](./vendor/ponytail/LICENSE)。

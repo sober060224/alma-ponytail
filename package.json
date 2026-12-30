@@ -9,7 +9,7 @@
     "url": "https://github.com/sober060224/alma-ponytail.git"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun test tests",
     "build": "bun build main.ts --target node --format esm --external electron --external zod --outfile dist/main.mjs"
   },
   "devDependencies": {
