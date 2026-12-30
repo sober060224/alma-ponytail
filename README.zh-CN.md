@@ -19,7 +19,7 @@
 - 🛠️ **同步七个 skill** — 主 skill `ponytail` 加 `ponytail-audit`、`-debt`、`-gain`、`-help`、`-review`、`-task-to-pr`，激活时复制到 Alma 个人 skills 目录（只覆盖带管理标记的目录，绝不覆盖你自己的同名目录）。
 - 🔤 **Skill 别名** — `/ponytail-review`、`/ponytail-audit` 等会指示模型调用对应 skill。
 - 🤖 **覆盖子代理** — 把当前 thread 规则追加进 `Task` 子代理的 prompt。
-- 📊 **状态栏** — 显示默认档；每次切档弹一条提示。
+- 📊 **状态栏** — 显示最后活跃 thread 的有效档，切换 thread 时自动刷新；每次切档弹一条提示。
 
 ## 演示
 
@@ -40,6 +40,9 @@ Alma: Ponytail status — current thread level: ultra | default level: lite (sou
 Alma: Use the Skill tool to invoke the "ponytail-review" skill immediately and follow its instructions.
       User-supplied arguments (pass them to the skill verbatim):
       src/auth.ts
+
+你：<ponytail> lite
+Alma: PONYTAIL MODE CHANGED — level: lite
 ```
 
 ## 安装
@@ -82,6 +85,17 @@ curl -sS -X POST http://127.0.0.1:23001/api/plugins \
 | `/ponytail default <off\|lite\|full\|ultra>` | 设置默认档 |
 | `/ponytail`（无参） | 当前非 off 时只报告状态；当前为 off 时切回默认档（默认档是 off 则切 full） |
 | `stop ponytail` / `normal mode` | 关闭当前 thread 的 ponytail |
+
+标签语法（同样的命令也可以写成以 `<ponytail>` 标签开头的消息）：
+
+| 标签写法 | 作用 |
+| --- | --- |
+| `<ponytail> ultra` / `lite` / `full` / `off` | 设置当前 thread 档位 |
+| `<ponytail>status</ponytail>` | 报告当前档位与默认档 |
+| `<ponytail> default <off\|lite\|full\|ultra>` | 设置默认档 |
+| `<ponytail>`（裸标签） | 等同不带参数的 `/ponytail` |
+
+结束标签 `</ponytail>` 可省略；只有匹配的 `</ponytail>` 才结束块，多余或不匹配的结束标签片段会从参数里剥掉。Skill 别名只支持斜杠写法，`<ponytail-review>` 这类标签写法不会被识别。
 
 Skill 别名（模型调用同名 skill，附加参数原样传入）：
 

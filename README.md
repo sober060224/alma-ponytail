@@ -19,7 +19,7 @@
 - 🛠️ **Seven skills synced** — the main `ponytail` skill plus `ponytail-audit`, `-debt`, `-gain`, `-help`, `-review`, `-task-to-pr`, copied into Alma's personal skills directory on activation (managed-only, never overwrites your own).
 - 🔤 **Skill slash aliases** — `/ponytail-review`, `/ponytail-audit`, … ask the model to invoke the matching skill.
 - 🤖 **Subagent coverage** — current thread rules are appended to `Task` subagent prompts so helpers obey the same level.
-- 📊 **Status bar** — shows the default level; a toast confirms each switch.
+- 📊 **Status bar** — shows the effective level of the last active thread and refreshes when you switch threads; a toast confirms each switch.
 
 ## Demo
 
@@ -40,6 +40,9 @@ You: /ponytail-review src/auth.ts
 Alma: Use the Skill tool to invoke the "ponytail-review" skill immediately and follow its instructions.
       User-supplied arguments (pass them to the skill verbatim):
       src/auth.ts
+
+You: <ponytail> lite
+Alma: PONYTAIL MODE CHANGED — level: lite
 ```
 
 ## Install
@@ -82,6 +85,17 @@ After installing, enable the plugin in Settings if it is not already active.
 | `/ponytail default <off\|lite\|full\|ultra>` | Set the default level for new threads |
 | `/ponytail` (no arg) | When active: report status. When `off`: switch back to the default (or `full` if the default is `off`) |
 | `stop ponytail` / `normal mode` | Turn ponytail off for this thread (legacy-compatible) |
+
+Tag syntax (the same commands can be written as a message starting with the `<ponytail>` tag):
+
+| Tag form | Effect |
+| --- | --- |
+| `<ponytail> ultra` / `lite` / `full` / `off` | Set this thread's level |
+| `<ponytail>status</ponytail>` | Report current + default level |
+| `<ponytail> default <off\|lite\|full\|ultra>` | Set the default level |
+| `<ponytail>` (bare) | Same as `/ponytail` with no argument |
+
+A closing `</ponytail>` is optional. Only a matching `</ponytail>` closes the block; any stray or mismatched closing tag (e.g. `</ponytail>` after another tag name) is stripped from the arguments. Skill aliases are slash-only — `<ponytail-review>` is not a recognised tag form.
 
 Skill aliases (model invokes the matching skill; your extra args are passed through):
 
