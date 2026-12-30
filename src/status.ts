@@ -30,3 +30,10 @@ export function buildStatus(
         lastModeChange,
     };
 }
+
+// Live check: statusBar.text = '' keeps the host item visible (blank), so only hideStatus uses ''.
+export function formatStatusBar(mode: string): string {
+    if (mode === 'off') return '○ 🐴 ponytail: OFF';
+    const icon = mode === 'lite' ? '🌿' : mode === 'ultra' ? '🔥' : '⚡';
+    return `○ 🐴 ponytail: ${icon} ${mode.toUpperCase()}`;
+}

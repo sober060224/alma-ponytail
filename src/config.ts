@@ -85,6 +85,27 @@ export function writeDefaultModeFile(stateDir: string, mode: RuntimeMode): strin
     return configPath;
 }
 
+function resolveBooleanFlag(stateDir: string, envName: string, configKey: string, env: NodeJS.ProcessEnv): boolean {
+    const rawEnv = env[envName];
+    if (rawEnv !== undefined) {
+        return !['', '0', 'false', 'no'].includes(rawEnv.trim().toLowerCase());
+    }
+    try {
+        const parsed = JSON.parse(fs.readFileSync(pluginConfigPath(stateDir), 'utf8').replace(/^\uFEFF/, ''));
+        return parsed?.[configKey] === true;
+    } catch {
+        return false;
+    }
+}
+
+export function getHideStatus(stateDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
+    return resolveBooleanFlag(stateDir, 'PONYTAIL_HIDE_STATUS', 'hideStatus', env);
+}
+
+export function getQuietStartup(stateDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
+    return resolveBooleanFlag(stateDir, 'PONYTAIL_QUIET_STARTUP', 'quietStartup', env);
+}
+
 export function resolveAlmaSkillsDir(override?: string): string {
     if (override && override.trim()) return override;
     if (process.env.ALMA_SKILLS_DIR && process.env.ALMA_SKILLS_DIR.trim()) return process.env.ALMA_SKILLS_DIR;

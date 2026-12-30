@@ -1,3 +1,4 @@
+import { formatStatusBar } from '../src/status';
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -71,14 +72,14 @@ describe('default mode sync with current effective level', () => {
 
         expect((await commands.status.handler({ threadId: 't-new' })).mode).toBe('ultra');
         await fire(handlers, 'chat.system.transform', { threadId: 't-new', systemPrompt: 'BASE' });
-        expect(bar.text).toBe('Ponytail: ULTRA');
+        expect(bar.text).toBe('○ 🐴 ponytail: 🔥 ULTRA');
 
         for (const target of ['full', 'off', 'lite', 'ultra'] as const) {
             emitSettings('defaultMode', target);
             const status = await commands.status.handler({ threadId: 't-new' });
             expect(status.mode).toBe(target);
             expect(status.defaultMode).toBe(target);
-            expect(bar.text).toBe('Ponytail: ' + target.toUpperCase());
+            expect(bar.text).toBe(target === 'off' ? '○ 🐴 ponytail: OFF' : formatStatusBar(target));
             expect(readDefaultMode(dir).mode).toBe(target);
             expect(data.defaultMode).toBe(target);
             const inj = await fire(handlers, 'chat.system.transform', { threadId: 't-new', systemPrompt: 'BASE' });
