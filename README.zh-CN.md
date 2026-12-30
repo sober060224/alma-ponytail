@@ -115,14 +115,18 @@ Skill 别名（模型调用同名 skill，附加参数原样传入）：
 **默认档优先级**（从高到低）：
 
 1. 环境变量 `PONYTAIL_DEFAULT_MODE`
-2. 本插件自己的 `config.json`（由 `/ponytail default <mode>` 写入）
+2. 本插件自己的 `config.json` —— 由 `/ponytail default <mode>` 或 Alma 扩展设置里的 **Ponytail → defaultMode** 写入
 3. `full`
+
+Alma 设置项、`config.json`、旧版全局 `mode` 文件与状态栏保持同步：改 `/ponytail default <mode>` 或改设置项都会一起更新。
+
+某 thread 的有效档：显式 thread 档位 > 已配置/环境变量默认档 > 旧版全局 `mode` 文件 > `full`。
 
 状态目录：插件存储目录（`context.storagePath`，通常是 `%APPDATA%\alma\plugin-storage\alma-ponytail`）：
 
 - `config.json` — `{ "defaultMode": "<mode>" }`
 - `threads/<threadId>.mode` — 每个 thread 的档位
-- `mode` — 旧版单文件（作为兼容回退读取）
+- `mode` — 旧版单文件，与默认档保持同步（仅在未配置默认档时作为回退读取）
 
 本插件**不读** Codex/Pi 的 `%APPDATA%\ponytail`，在 Alma 里切档不会影响其他工具。
 

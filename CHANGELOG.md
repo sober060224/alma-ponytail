@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 - 2026-12-30
+
+### Fixed
+
+- Default mode now stays in sync across all storages: the plugin contributes a `defaultMode` setting (Alma extension settings dialog, permission `settings:write`), changing it updates `config.json`, the legacy global `mode` file and the status bar, and `/ponytail default <mode>` also writes the extension setting. The set-default confirmation now reports the current thread level too.
+- Effective-level precedence is now explicit thread flag > configured/env default > legacy global `mode` file > `full`, so a leftover legacy file no longer overrides a configured default.
+
+### Changed
+
+- Local-only agent docs (`AGENTS.md`, `docs/adr/0001`–`0003`) are no longer tracked in git; they stay on disk and in `.git/info/exclude`.
+
 ## 0.1.2 - 2026-12-30
 
 ### Fixed

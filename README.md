@@ -115,14 +115,18 @@ The `status` command (contributed command id `alma-ponytail.status`) returns JSO
 **Default mode resolution** (highest priority first):
 
 1. `PONYTAIL_DEFAULT_MODE` environment variable
-2. This plugin's own `config.json` (written by `/ponytail default <mode>`)
+2. This plugin's own `config.json` — written by `/ponytail default <mode>` and by the plugin setting **Ponytail → defaultMode** in Alma's extension settings dialog
 3. `full`
+
+The Alma setting, `config.json`, the legacy global `mode` file and the status bar are kept in sync: changing either `/ponytail default <mode>` or the setting updates all of them.
+
+Effective level for a thread: explicit thread flag > configured/env default > legacy global `mode` file > `full`.
 
 State location: the plugin's storage directory (`context.storagePath`, typically `%APPDATA%\alma\plugin-storage\alma-ponytail`):
 
 - `config.json` — `{ "defaultMode": "<mode>" }`
 - `threads/<threadId>.mode` — per-thread level
-- `mode` — legacy single-flag file (still read as a fallback so old installs keep their level)
+- `mode` — legacy single-flag file, kept in sync with the default (read only as a fallback when no default is configured)
 
 This plugin deliberately does **not** read Codex/Pi's `%APPDATA%\ponytail` directory, so changing a level here never affects other tools.
 
