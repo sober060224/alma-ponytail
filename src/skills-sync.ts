@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const MANAGED_MARKER = '.alma-ponytail-managed';
+export const MANAGED_MARKER_CONTENT = 'managed by alma-ponytail\n';
 
 export const SKILL_NAMES = [
     'ponytail',
@@ -53,11 +54,11 @@ export function syncSkills(vendorSkillsDir: string, almaSkillsDir: string, logge
                 continue;
             }
             copyDirContents(srcDir, destDir);
-            fs.writeFileSync(markerPath, 'managed by alma-ponytail\n', 'utf8');
+            fs.writeFileSync(markerPath, MANAGED_MARKER_CONTENT, 'utf8');
             result.updated.push(name);
         } else {
             copyDirContents(srcDir, destDir);
-            fs.writeFileSync(markerPath, 'managed by alma-ponytail\n', 'utf8');
+            fs.writeFileSync(markerPath, MANAGED_MARKER_CONTENT, 'utf8');
             result.installed.push(name);
         }
     }
