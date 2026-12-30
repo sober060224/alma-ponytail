@@ -1,7 +1,7 @@
 {
   "id": "alma-ponytail",
   "name": "Ponytail",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Community Alma port of ponytail 5.4.0 (lazy senior dev mode): per-thread levels, default mode config, 7 synced skills, skill slash aliases, and Task subagent rule injection.",
   "author": "sober060224",
   "main": "main.ts",
