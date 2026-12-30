@@ -1,6 +1,6 @@
 {
   "name": "alma-ponytail",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "Alma plugin that ports ponytail (lazy senior dev mode) to Alma via plugin hooks",
   "license": "MIT",

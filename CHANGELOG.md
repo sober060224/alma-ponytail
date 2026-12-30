@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 - 2026-12-30
+
+### Fixed
+
+- Tightened ponytail tag parsing: only a matching `</ponytail>` closes the block, stray or mismatched closing-tag fragments are stripped from the arguments, and the tag-based skill aliases (`<ponytail-review>` etc.) were removed. Slash aliases (`/ponytail-review`, …) are unchanged.
+- Status bar now shows the effective level of the last active thread, falling back to that thread when the thread id is missing, null, or empty, and refreshes on Alma's `thread.activated` event so switching threads without sending a message no longer leaves it stale.
+- `package.json` version now matches `manifest.json` (both 0.1.2); READMEs updated to describe the status bar and document the `<ponytail>` tag syntax.
+
 ## 0.1.1 - 2026-12-30
 
 ### Fixed
