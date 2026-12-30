@@ -36,8 +36,11 @@ describe('Bug A: tag command syntax <ponytail> ...', () => {
     test('bare tag, review alias, and non-tag isolation', () => {
         expect(parsePonytailCommand('<ponytail>', 'full')).toEqual({ kind: 'report' });
         expect(parsePonytailCommand('<ponytail>', 'off', 'ultra')).toEqual({ kind: 'set', mode: 'ultra' });
-        expect(parsePonytailCommand('<ponytail> review src')).toEqual({ kind: 'skill-alias', skill: 'ponytail-review', args: 'src' });
-        expect(parsePonytailCommand('<ponytail-review> src')).toEqual({ kind: 'skill-alias', skill: 'ponytail-review', args: 'src' });
+        expect(parsePonytailCommand('<ponytail> review src')).toEqual({ kind: 'invalid', input: 'review src' });
+        expect(parsePonytailCommand('<ponytail> review')).toEqual({ kind: 'invalid', input: 'review' });
+        expect(parsePonytailCommand('<ponytail-review> src')).toBeNull();
+        expect(parsePonytailCommand('<ponytail-review> src</ponytail>')).toBeNull();
+        expect(parsePonytailCommand('<ponytail> ultra</wrong>')).toEqual({ kind: 'set', mode: 'ultra' });
         expect(parsePonytailCommand('<ponytail>')).toBeTruthy();
         expect(parsePonytailCommand('<other> ultra')).toBeNull();
         expect(parsePonytailCommand('stop ponytail')).toEqual({ kind: 'deactivate' });

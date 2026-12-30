@@ -46,7 +46,7 @@ export function extractPromptText(inputOrContent: unknown): string {
 
 const COMMAND_RE = /^([/@$])(ponytail(?:-review|-audit|-debt|-gain|-help|-task-to-pr)?|ponytail:ponytail)(?:\s+([\s\S]*))?$/i;
 // Tag form: `<ponytail> ultra` or `<ponytail>ultra</ponytail>`, plus `<ponytail-review> args`.
-const TAG_COMMAND_RE = /^<([a-z-]+)>\s*([\s\S]*?)(?:<\/\1>)?$/i;
+const TAG_COMMAND_RE = /^<ponytail>([\s\S]*?)(?:<\/ponytail>)?$/i;
 
 export function parsePonytailCommand(content: string, currentMode: RuntimeMode = 'full', defaultMode: RuntimeMode = 'full'): ParsedCommand | null {
     const text = extractUserPrompt(content);
@@ -61,16 +61,9 @@ export function parsePonytailCommand(content: string, currentMode: RuntimeMode =
     } else {
         const tagMatch = text.match(TAG_COMMAND_RE);
         if (tagMatch) {
-            const tag = tagMatch[1].toLowerCase();
-            if (tag === 'ponytail') {
-                name = 'ponytail';
-                rest = tagMatch[2].trim();
-            } else if ((SKILL_ALIAS_NAMES as readonly string[]).includes(tag)) {
-                name = tag;
-                rest = tagMatch[2].trim();
-            } else {
-                return null;
-            }
+            name = 'ponytail';
+            // Strip any stray/mismatched closing-tag fragment so it never leaks into args.
+            rest = tagMatch[1].replace(/<\/[a-z-]+>\s*$/i, '').trim();
         }
     }
 
@@ -100,10 +93,6 @@ export function parsePonytailCommand(content: string, currentMode: RuntimeMode =
         return { kind: 'invalid', input: rest };
     }
     if (tokens.length === 1 && isRuntimeMode(primary)) return { kind: 'set', mode: primary };
-    const asAlias = text.startsWith('<') ? (`ponytail-${primary}` as SkillAliasName) : null;
-    if (asAlias && (SKILL_ALIAS_NAMES as readonly string[]).includes(asAlias)) {
-        return { kind: 'skill-alias', skill: asAlias, args: rest.slice(primary.length).trim() };
-    }
     return { kind: 'invalid', input: rest };
 }
 
