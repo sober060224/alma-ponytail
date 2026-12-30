@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 - 2026-12-30
+
+### Fixed
+
+- Recognise tag-wrapped ponytail commands such as `<ponytail> ultra` and `<ponytail>ultra</ponytail>` (`lite` / `off` / `status` / `default <mode>` / `review` and bare `<ponytail>`), matching `/ponytail` semantics; previously these messages bypassed the plugin so the model replied conversationally without switching modes.
+- Status bar now shows the effective level of the last active thread instead of the static default level, refreshes immediately after `set` / `set-default` / `deactivate` and on every `chat.message.willSend` and `chat.system.transform`, and the `status` command resolves the thread's effective level (passed `threadId` or last active thread).
+
 ## 0.1.0 — 2026-12-30
 
 ### Added
