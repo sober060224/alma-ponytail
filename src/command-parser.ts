@@ -45,48 +45,66 @@ export function extractPromptText(inputOrContent: unknown): string {
 }
 
 const COMMAND_RE = /^([/@$])(ponytail(?:-review|-audit|-debt|-gain|-help|-task-to-pr)?|ponytail:ponytail)(?:\s+([\s\S]*))?$/i;
+// Tag form: `<ponytail> ultra` or `<ponytail>ultra</ponytail>`, plus `<ponytail-review> args`.
+const TAG_COMMAND_RE = /^<([a-z-]+)>\s*([\s\S]*?)(?:<\/\1>)?$/i;
 
 export function parsePonytailCommand(content: string, currentMode: RuntimeMode = 'full', defaultMode: RuntimeMode = 'full'): ParsedCommand | null {
     const text = extractUserPrompt(content);
     if (!text) return null;
 
+    let name: string | undefined;
+    let rest = '';
     const match = text.match(COMMAND_RE);
     if (match) {
-        const name = match[2].toLowerCase();
-        const rest = (match[3] || '').trim();
-
-        if (name !== 'ponytail' && name !== 'ponytail:ponytail') {
-            const skill = name as SkillAliasName;
-            if ((SKILL_ALIAS_NAMES as readonly string[]).includes(skill)) {
-                return { kind: 'skill-alias', skill, args: rest };
+        name = match[2].toLowerCase();
+        rest = (match[3] || '').trim();
+    } else {
+        const tagMatch = text.match(TAG_COMMAND_RE);
+        if (tagMatch) {
+            const tag = tagMatch[1].toLowerCase();
+            if (tag === 'ponytail') {
+                name = 'ponytail';
+                rest = tagMatch[2].trim();
+            } else if ((SKILL_ALIAS_NAMES as readonly string[]).includes(tag)) {
+                name = tag;
+                rest = tagMatch[2].trim();
+            } else {
+                return null;
             }
-            return null;
         }
-
-        if (!rest) {
-            // pi parity (#639): bare /ponytail reports when active, switches to default (or full) when off.
-            if (currentMode !== 'off') return { kind: 'report' };
-            return { kind: 'set', mode: defaultMode === 'off' ? 'full' : defaultMode };
-        }
-
-        const tokens = rest.toLowerCase().split(/\s+/);
-        const primary = tokens[0];
-        if (primary === 'status') return { kind: 'report' };
-
-        if (primary === 'default') {
-            const target = tokens[1];
-            if (tokens.length === 2 && isRuntimeMode(target)) return { kind: 'set-default', mode: target };
-            return { kind: 'invalid', input: rest };
-        }
-
-        if (tokens.length === 1 && isRuntimeMode(primary)) return { kind: 'set', mode: primary };
-        return { kind: 'invalid', input: rest };
     }
 
-    const plain = text.toLowerCase().replace(/[.!?\s]+$/, '');
-    if (plain === 'stop ponytail' || plain === 'normal mode') return { kind: 'deactivate' };
+    if (!name) {
+        const plain = text.toLowerCase().replace(/[.!?\s]+$/, '');
+        if (plain === 'stop ponytail' || plain === 'normal mode') return { kind: 'deactivate' };
+        return null;
+    }
 
-    return null;
+    if (name !== 'ponytail' && name !== 'ponytail:ponytail') {
+        const skill = name as SkillAliasName;
+        if ((SKILL_ALIAS_NAMES as readonly string[]).includes(skill)) return { kind: 'skill-alias', skill, args: rest };
+        return null;
+    }
+
+    if (!rest) {
+        if (currentMode !== 'off') return { kind: 'report' };
+        return { kind: 'set', mode: defaultMode === 'off' ? 'full' : defaultMode };
+    }
+
+    const tokens = rest.toLowerCase().split(/\s+/);
+    const primary = tokens[0];
+    if (primary === 'status') return { kind: 'report' };
+    if (primary === 'default') {
+        const target = tokens[1];
+        if (tokens.length === 2 && isRuntimeMode(target)) return { kind: 'set-default', mode: target };
+        return { kind: 'invalid', input: rest };
+    }
+    if (tokens.length === 1 && isRuntimeMode(primary)) return { kind: 'set', mode: primary };
+    const asAlias = text.startsWith('<') ? (`ponytail-${primary}` as SkillAliasName) : null;
+    if (asAlias && (SKILL_ALIAS_NAMES as readonly string[]).includes(asAlias)) {
+        return { kind: 'skill-alias', skill: asAlias, args: rest.slice(primary.length).trim() };
+    }
+    return { kind: 'invalid', input: rest };
 }
 
 export function buildSkillAliasInstruction(skill: SkillAliasName, args: string): string {

@@ -54,13 +54,19 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
         skillSyncResult = { error: err?.message || String(err) };
     }
 
-    // 2. Status bar indicator (optional; created off/invisible when unavailable).
+    // 2. Status bar indicator: shows the last active thread's effective level.
     let statusBar: any = null;
-    const updateStatusBar = () => {
+    let lastThreadId: string | null = null;
+    const updateStatusBar = (threadId?: string | null) => {
+        if (threadId !== undefined && threadId !== null) lastThreadId = threadId;
+        const tid = threadId === undefined ? lastThreadId : threadId;
         if (!statusBar) return;
         try {
-            statusBar.text = 'Ponytail: ' + store.getDefaultMode().toUpperCase();
-            statusBar.tooltip = 'Ponytail default level: ' + store.getDefaultMode() + ' (per-thread levels may differ)';
+            const level = tid ? store.effective(tid) : store.getDefaultMode();
+            statusBar.text = 'Ponytail: ' + level.toUpperCase();
+            statusBar.tooltip = tid
+                ? 'Ponytail current thread level: ' + level + ' (thread ' + tid + ') | default: ' + store.getDefaultMode()
+                : 'Ponytail default level: ' + level;
             statusBar.show();
         } catch (err: any) {
             context.logger.warn('ponytail: status bar update failed: ' + (err?.message || String(err)));
@@ -82,9 +88,13 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
         try {
             const prompt = extractPromptText(input);
             const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
+            lastThreadId = threadId || lastThreadId;
             const currentMode = store.effective(threadId);
             const command = parsePonytailCommand(prompt, currentMode, store.getDefaultMode());
-            if (!command) return;
+            if (!command) {
+                updateStatusBar(threadId);
+                return;
+            }
 
             let header: string;
             if (command.kind === 'skill-alias') {
@@ -127,6 +137,7 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
                 threadId,
                 prompt: prompt.slice(0, 200),
             });
+            updateStatusBar(threadId);
         } catch (err: any) {
             context.logger.error('ponytail: failed to handle command: ' + (err?.message || String(err)));
         }
@@ -135,7 +146,9 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
     // 4. Per-turn system prompt injection (fail-open).
     disposables.push(context.events.on('chat.system.transform', async (input: any, output: any) => {
         const threadId = typeof input?.threadId === 'string' ? input.threadId : null;
+        lastThreadId = threadId || lastThreadId;
         const mode = store.effective(threadId);
+        updateStatusBar(threadId);
         try {
             const rules = buildSystemPromptAppend(ptInstructions, mode);
             if (!rules) {
@@ -178,10 +191,11 @@ export async function activate(context: any, options?: { skillsDir?: string }) {
 
     disposables.push(context.commands.register('status', {
         title: 'Ponytail status',
-        handler: async () => {
+        handler: async (args?: any) => {
             const def = readDefaultMode(stateDir);
+            const tid = typeof args === 'string' ? args : (args && typeof args.threadId === 'string' ? args.threadId : lastThreadId);
             return buildStatus(
-                store.effective(null),
+                store.effective(tid),
                 def,
                 readJsonSafe(lastInjectFile),
                 readJsonSafe(lastModeFile),
