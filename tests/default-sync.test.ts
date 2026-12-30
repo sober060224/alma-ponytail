@@ -87,15 +87,14 @@ describe('default mode sync with current effective level', () => {
         }
     });
 
-    test('plugin startup reconciles extension setting defaultMode into config.json', async () => {
+    test('plugin startup reconciles config.json defaultMode into extension settings (config wins)', async () => {
         const dir = tempDir();
-        fs.writeFileSync(path.join(dir, 'mode'), 'full');
-        const { commands } = mockContext(dir, { defaultMode: 'ultra' });
+        fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ defaultMode: 'full' }));
         const m = mockContext(dir, { defaultMode: 'ultra' });
         await activate(m.ctx, { skillsDir: tempDir() });
-        expect((await m.commands.status.handler({ threadId: 't1' })).mode).toBe('ultra');
-        expect(readDefaultMode(dir).mode).toBe('ultra');
-        void commands;
+        expect((await m.commands.status.handler({ threadId: 't1' })).mode).toBe('full');
+        expect(readDefaultMode(dir).mode).toBe('full');
+        expect(m.data.defaultMode).toBe('full');
     });
 
     test('/ponytail default command updates extension setting too, and preserves explicit thread overrides', async () => {
@@ -110,7 +109,7 @@ describe('default mode sync with current effective level', () => {
         expect(data.defaultMode).toBe('ultra');
         expect((await commands.status.handler({ threadId: 't-plain' })).mode).toBe('ultra');
         expect((await commands.status.handler({ threadId: 't-exp' })).mode).toBe('lite');
-        expect(fs.existsSync(path.join(dir, 'mode')) ? fs.readFileSync(path.join(dir, 'mode'), 'utf8') : '').toBe('ultra');
+        expect(fs.existsSync(path.join(dir, 'mode'))).toBe(false);
     });
 
     test('config.json edited externally is picked up immediately (no stale default cache)', async () => {

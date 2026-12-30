@@ -82,7 +82,8 @@ After installing, enable the plugin in Settings if it is not already active.
 | --- | --- |
 | `/ponytail lite` / `full` / `ultra` / `off` | Set this thread's level |
 | `/ponytail status` | Report current + default level |
-| `/ponytail default <off\|lite\|full\|ultra>` | Set the default level for new threads |
+| `/ponytail default <off\|lite\|full\|ultra>` | Set only the global default level (never touches this thread's override) |
+| `/ponytail reset` | Remove this thread's override and follow the global default again (idempotent) |
 | `/ponytail` (no arg) | When active: report status. When `off`: switch back to the default (or `full` if the default is `off`) |
 | `stop ponytail` / `normal mode` | Turn ponytail off for this thread (legacy-compatible) |
 
@@ -118,15 +119,13 @@ The `status` command (contributed command id `alma-ponytail.status`) returns JSO
 2. This plugin's own `config.json` — written by `/ponytail default <mode>` and by the plugin setting **Ponytail → defaultMode** in Alma's extension settings dialog
 3. `full`
 
-The Alma setting, `config.json`, the legacy global `mode` file and the status bar are kept in sync: changing either `/ponytail default <mode>` or the setting updates all of them.
-
-Effective level for a thread: explicit thread flag > configured/env default > legacy global `mode` file > `full`.
+`config.json` `defaultMode` is the single source of truth: at startup Alma's setting is synced from config (never the reverse), and only a user edit in the settings dialog writes back to `config.json`. `/ponytail default <mode>` writes `config.json` atomically and best-effort syncs the Alma setting. Legacy `mode` is never read at runtime; it is only migrated once into `config.json` when `config.json` has no `defaultMode`. Effective level for a thread: thread override (`threads/<tid>.mode`) > `PONYTAIL_DEFAULT_MODE` env > `config.json` `defaultMode` > `full`.
 
 State location: the plugin's storage directory (`context.storagePath`, typically `%APPDATA%\alma\plugin-storage\alma-ponytail`):
 
 - `config.json` — `{ "defaultMode": "<mode>" }`
 - `threads/<threadId>.mode` — per-thread level
-- `mode` — legacy single-flag file, kept in sync with the default (read only as a fallback when no default is configured)
+- `mode` — legacy single-flag file, never written by `/ponytail default` and read only once for one-time migration
 
 This plugin deliberately does **not** read Codex/Pi's `%APPDATA%\ponytail` directory, so changing a level here never affects other tools.
 
