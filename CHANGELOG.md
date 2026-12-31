@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-12-31
+
+### Fixed
+
+- `skills-sync` now skips symlinked or junction skill directories instead of writing `.alma-ponytail-managed` and copying vendor files into their external targets.
+
 ## 0.2.0 - 2026-12-30
 
 ### Added
