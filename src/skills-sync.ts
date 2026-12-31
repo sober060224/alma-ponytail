@@ -47,6 +47,12 @@ export function syncSkills(vendorSkillsDir: string, almaSkillsDir: string, logge
 
         const destExists = fs.existsSync(destDir);
         if (destExists) {
+            // Never follow a symlink/junction: writing would modify or mark the external target (e.g. magpie library).
+            if (fs.lstatSync(destDir).isSymbolicLink()) {
+                result.skipped.push({ name, reason: 'symbolic link or junction' });
+                logger?.warn(`ponytail skill ${name} skipped: ${destDir} is a symlink/junction; left untouched`);
+                continue;
+            }
             const isManaged = fs.existsSync(markerPath) && fs.statSync(markerPath).isFile();
             if (!isManaged) {
                 result.skipped.push({ name, reason: 'existing directory without managed marker' });

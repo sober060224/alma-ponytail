@@ -67,4 +67,21 @@ describe('Ticket #9: ownership marker content and hash gate', () => {
         }
         expect(fs.readFileSync(path.join(target, 'ponytail-help', MANAGED_MARKER), 'utf8')).toBe(MANAGED_MARKER_CONTENT);
     });
+
+    test('skips symlinked skill directory and never writes marker into its target', () => {
+        const target = tempDir();
+        const outside = tempDir();
+        const linkPath = path.join(target, 'ponytail');
+        fs.symlinkSync(outside, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+        // Even if target already holds the marker, a link must never be followed/overwritten.
+        fs.writeFileSync(path.join(outside, MANAGED_MARKER), MANAGED_MARKER_CONTENT, 'utf8');
+        fs.writeFileSync(path.join(outside, 'SKILL.md'), 'EXTERNAL TARGET — DO NOT TOUCH', 'utf8');
+        const res = syncSkills(vendorSkills, target);
+        expect(fs.existsSync(path.join(outside, 'SKILL.md'))).toBe(true);
+        expect(fs.readFileSync(path.join(outside, 'SKILL.md'), 'utf8')).toBe('EXTERNAL TARGET — DO NOT TOUCH');
+        expect(fs.readdirSync(outside).sort()).toEqual([MANAGED_MARKER, 'SKILL.md'].sort());
+        expect(res.skipped.find((s) => s.name === 'ponytail')).toBeDefined();
+        expect(res.installed).not.toContain('ponytail');
+        expect(res.updated).not.toContain('ponytail');
+    });
 });
